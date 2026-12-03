@@ -229,6 +229,11 @@ them with `task.sh checks <key> '<cmd>'…`.
 4. Tell the user that `/korvin89:task <key>` builds the plan from its first
    step. Stop here: this skill starts no build.
 
-A plan changed after its approval is shown and approved again; then add its
-new steps, `task.sh step drop` the ones that are gone (only a step nobody has
-started), and `task.sh approve` again.
+A plan changed after its approval is shown and approved again; then bring the
+registry in line and `task.sh approve` again:
+- a new step is added at the end of its unit: to put one earlier, `task.sh
+  step drop` the steps not yet started that follow it and add them again in
+  order;
+- a step that is gone is dropped — only one nobody has started;
+- a unit that is gone is dropped with `task.sh unit <key> <unit> --drop` —
+  only one with no worktree, no PR and no unit after it.

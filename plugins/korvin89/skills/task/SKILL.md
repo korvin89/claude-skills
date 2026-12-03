@@ -251,7 +251,7 @@ Then, for each step in order:
    ```
 
    Once it has an id, record it:
-   `task.sh step build <key> <unit> <step> --agent <id>`. Its last message is
+   `task.sh step agent <key> <unit> <step> <id>`. Its last message is
    `DONE`, `QUESTIONS` or `BLOCKED` and the report path; read the report.
 2. **Questions.** For each rung-5 question in the report:
    - `brief.md` already answers it (a decision of the user's) — answer the
@@ -271,8 +271,9 @@ Then, for each step in order:
    `SendMessage` to the id in the registry (`builder` in `task.sh steps`),
    with the path of a file in `<scratch>` that holds what you are passing.
    When that builder is gone (the message fails), spawn a new one with the
-   step's brief plus that file: it continues from git and the report. Before
-   passing rework, run `task.sh step build <key> <unit> <step>` again.
+   step's brief plus that file — it continues from git and the report — and
+   record its id with `step agent`. Before passing findings or rework, run
+   `task.sh step build <key> <unit> <step>` again.
 3. **Critics.** `task.sh step review <key> <unit> <step>` writes the step's
    diff and prints its path. Spawn **two** `korvin89:critic` agents in
    parallel with the same brief:
@@ -280,9 +281,10 @@ Then, for each step in order:
    `brief.md` and `plan.md` with the step's criteria, and `<wt>` to read whole
    files in. Ask for the rubric's finding format.
 
-   A finding both reported is high confidence. Put the real ones into
-   `findings-<unit>-<step>.md` and pass it to the same builder;
-   when it is done, review again. At most 2 rounds: on exit 8 the diff is
+   A finding both reported is high confidence: those go to the same builder,
+   in `findings-<unit>-<step>.md` — leave one out only when you can show from
+   the code that it is wrong, and say so in the report. When the builder is
+   done, review again. At most 2 rounds: on exit 8 the diff is
    still written, and you go on to attest. Keep the other findings for the
    report.
 4. **Attestation.** Read the step's diff in full (`task.sh step diff` gives a
@@ -338,7 +340,8 @@ stop changes it, an exclusive check fails, or `push.sh` fails a check:
    now starts at the rework;
 3. pass the file to the step's builder (*Continuing a builder*);
 4. `task.sh step diff`, read it, and attest again. A rework of more than a
-   few lines gets a critics' round first.
+   few lines gets a critics' round first. A rework that turned out to need no
+   change (a flaky check) is attested as it is.
 
 ### Stops
 
@@ -414,12 +417,14 @@ or with `kill "$(cat <scratch>/watch-task.pid)"`.
 
 **A fix outside the steps.** After the PR is open — and on an adopted PR
 always — a code change answers a trigger and belongs to no step:
-1. put the trigger into `fix-<n>.md` (`<n>` is the comment id, or the check's
-   name): the comment's text and the instruction after `valid`, or the failed
-   check and its log; and the trailer the commits must carry;
+1. put the trigger into `fix-<n>.md` — `<n>` is the comment id, or the
+   check's name with every character outside `A-Za-z0-9._-` turned into `_`:
+   the comment's text and the instruction after `valid`, or the failed check
+   and its log; and the trailer the commits must carry;
 2. spawn a `korvin89:builder` with the usual brief, `fix: <scratch>/fix-<n>.md`
    in place of the step, and a report command that puts
-   `report-<unit>-fix-<n>.md`;
+   `report-<unit>-fix-<n>.md`. An adopted PR has no `plan.md`: leave that
+   line out;
 3. read what it committed — `git -C <wt> log` and `git -C <wt> diff` over
    `<remote>/<branch>..HEAD` — against the trigger, and check the trailer is
    there. A mismatch goes back to the same builder;
@@ -497,12 +502,15 @@ State comes from git and the scratch, never from the session: run
 GitHub) and continue where reality stands. `task.sh activate <key>` first.
 
 - **The plan is not approved** (`approved` is null):
-  - a task still in design → tell the user to continue with
-    `/korvin89:design <key>`; a small one you plan here (Step 1);
-  - a task from before steps existed, with a worktree and no PR → say so,
-    then `task.sh size <key> small`, `task.sh step add <key> <unit> main`,
-    `task.sh approve <key>` (its plan was approved then), and build that step:
-    its diff takes in what the worktree already holds.
+  - no unit has a worktree or a PR: a task still in design → tell the user to
+    continue with `/korvin89:design <key>`; a small one you plan here
+    (Step 1);
+  - a unit has a worktree or a PR: a task from before steps existed, whose
+    plan was approved then. Say so, then `task.sh size <key> small`,
+    `task.sh step add <key> <unit> main` for every unit that is not done and
+    has no PR, and `task.sh approve <key>`. Units with a PR stay without
+    steps (`next` is `none`). A unit that already has a worktree is built as
+    that one step: its diff takes in what the worktree holds.
 - **By `next` of each unit:**
 
   | `next` | You do |
@@ -510,7 +518,7 @@ GitHub) and continue where reality stands. `task.sh activate <key>` first.
   | `wait <unit>` | nothing: its parent has not merged |
   | `create` | Step 2 from the worktree |
   | `build <step>` | Step 2.1. A step already `building`: when its report says `DONE`, the worktree is clean and `commits` is above 0, go to the critics; otherwise continue its builder (*Continuing a builder*) |
-  | `review <step>` | critics if `rounds` is below 2 and their findings are not in hand, else attest (Step 2.3–2.4) |
+  | `review <step>` | the round is already counted: do not run `step review` again. Their findings are not in hand → `task.sh step diff` and spawn the two critics on it; then attest (Step 2.3–2.4) |
   | `stop <step>` | *Stops*: show it and wait |
   | `push` | Step 2.7 |
   | `follow` | a worktree with commits that are not pushed (`ci.pushed` false) is read as a fix (*A fix outside the steps*, step 3) and gets `push.sh`: a fix only counts as handled once the reviewer can see it. Then offer «следи» (Step 3). A merged PR whose worktree still exists → Step 4 |

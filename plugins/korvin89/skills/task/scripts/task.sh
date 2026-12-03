@@ -16,24 +16,31 @@
 #                                the lint/test commands push.sh runs before a push
 #   task.sh unit <key> <slug> [--after <slug>]
 #                                add a plan unit (one PR); branch <key>-<slug>
+#   task.sh unit <key> <slug> --drop
+#                                remove a unit nobody has started (a changed
+#                                plan): no worktree, no PR, no unit after it
 #   task.sh size <key> small|medium|large
 #                                the task's size on the scale ladder
 #   task.sh approve <key>        the user approved the plan: needs plan.md, a
-#                                size, a unit, and a step in every unit
+#                                size, a unit, and a step in every unit that
+#                                is still to be built (one that is done or has
+#                                a PR needs none)
 #   task.sh step add <key> <unit> <step> [--stop]
 #                                add a step to a unit, in build order; --stop:
 #                                after it, show the result and wait for the user
 #   task.sh step drop <key> <unit> <step>
 #                                remove a step nobody has started (a changed
 #                                plan)
-#   task.sh step build <key> <unit> <step> [--agent <id>]
-#                                a builder starts or continues the step; <id> is
-#                                the sub-agent to continue. The first call
-#                                records where the step begins (`base`: for a
-#                                unit's first step the merge base with
-#                                origin/<base>, else HEAD). On an attested step
-#                                it reopens it: rework starts at HEAD with a
-#                                fresh count of review rounds
+#   task.sh step build <key> <unit> <step>
+#                                a builder starts or continues the step. The
+#                                first call records where the step begins
+#                                (`base`: for a unit's first step the merge base
+#                                with origin/<base>, else HEAD). On an attested
+#                                step it reopens it: rework starts at HEAD with
+#                                a fresh count of review rounds
+#   task.sh step agent <key> <unit> <step> <id>
+#                                record the builder sub-agent to continue for
+#                                this step; changes nothing else
 #   task.sh step diff <key> <unit> <step>
 #                                write what the builder committed in this pass
 #                                (`from`..HEAD; a base merge inside it shows too)
@@ -45,7 +52,9 @@
 #                                written, exit 8
 #   task.sh step attest <key> <unit> <step>
 #                                the main session read the diff and vouches for
-#                                it: the step is done at HEAD
+#                                it: the step is done at HEAD. It needs commits,
+#                                except on a reopened step whose rework turned
+#                                out to need none
 #   task.sh step release <key> <unit> <step>
 #                                the user saw a --stop step and let work go on
 #   task.sh steps <key>          JSON, one entry per unit with its steps (plus
@@ -215,10 +224,17 @@ case "$cmd" in
 
   unit)
     [ $# -ge 2 ] || usage
-    key="$1"; slug="$2"; shift 2; after=""
-    case "${1:-}" in --after) after="${2:-}"; [ -n "$after" ] || usage ;; "") ;; *) usage ;; esac
+    key="$1"; slug="$2"; shift 2; after=""; drop=no
+    case "${1:-}" in --after) after="${2:-}"; [ -n "$after" ] || usage ;; --drop) drop=yes ;; "") ;; *) usage ;; esac
     case "$slug" in ""|*[!a-z0-9-]*) die 4 "A slug is lower-case letters, digits and dashes: $slug" ;; esac
     task_lock "$key"
+    if [ "$drop" = yes ]; then
+      jq -e --arg s "$slug" 'any(.units[]; .slug == $s and .worktree == null and .pr == null and .status == "planned")
+                             and (any(.units[]; .after == $s) | not)' "$(task_dir "$key")/task.json" >/dev/null \
+        || die 7 "Unit $slug is not dropped: it does not exist, it has been started, or another unit comes after it."
+      task_set "$key" '.units |= map(select(.slug != $s))' --arg s "$slug"
+      exit 0
+    fi
     jq -e --arg s "$slug" 'any(.units[]; .slug == $s) | not' "$(task_dir "$key")/task.json" >/dev/null \
       || die 4 "Unit $slug already exists in $key."
     task_set "$key" '.units += [{slug: $s, branch: ($k + "-" + $s), after: (if $a == "" then null else $a end),
@@ -236,8 +252,8 @@ case "$cmd" in
     key="$1"; dir="$(task_dir "$key")"
     [ -s "$dir/plan.md" ] || die 4 "No plan to approve: write $dir/plan.md first."
     jq -e '.size != null' "$dir/task.json" >/dev/null || die 4 "Set the size first: task.sh size $key small|medium|large"
-    jq -e '(.units | length) > 0 and all(.units[]; (.steps // []) | length > 0)' "$dir/task.json" >/dev/null \
-      || die 4 "Every unit needs at least one step (task.sh unit, task.sh step add)."
+    jq -e '(.units | length) > 0 and all(.units[]; .status == "done" or .pr != null or ((.steps // []) | length > 0))' "$dir/task.json" >/dev/null \
+      || die 4 "Every unit still to be built needs at least one step (task.sh unit, task.sh step add)."
     task_lock "$key"
     task_set "$key" '.approved = $d' --arg d "$(date +%Y-%m-%d)"
     printf 'plan of %s approved\n' "$key" ;;
@@ -255,7 +271,7 @@ case "$cmd" in
     if [ "$verb" != add ]; then
       [ -n "$s" ] || die 4 "No step $step in unit $unit; add it with task.sh step add."
       st="$(task_get "$key" ".units[$u].steps[$s].status")"
-      [ "$verb" = drop ] || { [ -n "$wt" ] && [ -d "$wt" ]; } || die 7 "Unit $unit has no worktree yet: wt.sh create $key $unit."
+      case "$verb" in drop|agent) ;; *) { [ -n "$wt" ] && [ -d "$wt" ]; } || die 7 "Unit $unit has no worktree yet: wt.sh create $key $unit." ;; esac
     fi
     clean() { [ -z "$(git -C "$wt" status --porcelain)" ] || die 7 "$wt has uncommitted changes: the builder commits its work first."; }
     write_diff() {
@@ -276,9 +292,11 @@ case "$cmd" in
       drop)
         [ "$st" = planned ] || die 7 "Step $step is $st: only a step nobody has started is dropped."
         task_set "$key" ".units[$u].steps |= map(select(.slug != \$s))" --arg s "$step" ;;
+      agent)
+        [ $# -eq 1 ] && [ -n "$1" ] || usage
+        task_set "$key" ".units[$u].steps[$s].builder = \$a" --arg a "$1" ;;
       build)
-        agent=""
-        case "${1:-}" in --agent) agent="${2:-}"; [ -n "$agent" ] || usage ;; "") ;; *) usage ;; esac
+        [ $# -eq 0 ] || usage
         jq -e '.approved != null' "$file" >/dev/null || die 7 "The plan of $key is not approved; no code before that (task.sh approve)."
         jq -e --arg s "$step" ".units[$u].steps | all(.[]; .slug == \$s or .status == \"planned\" or .status == \"done\")" "$file" >/dev/null \
           || die 7 "Another step of $unit is being built or reviewed; a unit works one step at a time."
@@ -295,7 +313,7 @@ case "$cmd" in
           done)
             task_set "$key" ".units[$u].steps[$s] |= (.from = \$h | .rounds = 0)" --arg h "$head" ;;
         esac
-        task_set "$key" ".units[$u].steps[$s] |= (.status = \"building\" | .builder = (if \$a == \"\" then .builder else \$a end))" --arg a "$agent" ;;
+        task_set "$key" ".units[$u].steps[$s].status = \"building\"" ;;
       diff)
         write_diff ;;
       review)
@@ -309,7 +327,10 @@ case "$cmd" in
         case "$st" in building|review) ;; *) die 7 "Step $step is $st: nothing to attest." ;; esac
         clean
         from="$(task_get "$key" ".units[$u].steps[$s].from")"
-        [ "$(git -C "$wt" rev-list --count "$from..HEAD")" -gt 0 ] || die 7 "Step $step has no commits since $from: nothing to attest."
+        # A reopened step (it has a head) may turn out to need no change.
+        [ "$(git -C "$wt" rev-list --count "$from..HEAD")" -gt 0 ] \
+          || [ -n "$(task_get "$key" ".units[$u].steps[$s].head // empty")" ] \
+          || die 7 "Step $step has no commits since $from: nothing to attest."
         task_set "$key" ".units[$u].steps[$s] |= (.status = \"done\" | .head = \$h)" --arg h "$(git -C "$wt" rev-parse HEAD)" ;;
       release)
         jq -e ".units[$u].steps[$s] | .status == \"done\" and .stop" "$file" >/dev/null \
@@ -323,8 +344,9 @@ case "$cmd" in
     key="$1"; dir="$(task_dir "$key")"
     [ -f "$dir/task.json" ] || die 4 "No task $key in this repository."
     # What only git and the scratch know: commits of the current pass, the report.
-    extra="$(task_get "$key" '.units[] | . as $u | (.steps // [])[] | [$u.slug, .slug, ($u.worktree // ""), (.from // "")] | @tsv' \
-      | while IFS=$'\t' read -r unit step wt from; do
+    # Joined with a unit separator: tabs would fold an empty field away.
+    extra="$(task_get "$key" '.units[] | . as $u | (.steps // [])[] | [$u.slug, .slug, ($u.worktree // ""), (.from // "")] | join("\u001f")' \
+      | while IFS=$'\037' read -r unit step wt from; do
           n=null
           if [ -n "$wt" ] && [ -n "$from" ] && [ -d "$wt" ]; then n="$(git -C "$wt" rev-list --count "$from..HEAD" 2>/dev/null || echo null)"; fi
           r=false; [ -f "$dir/report-$unit-$step.md" ] && r=true
