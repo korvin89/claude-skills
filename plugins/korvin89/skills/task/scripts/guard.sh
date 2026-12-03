@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
 #
-# guard.sh — the task skill's PreToolUse hook. It holds the skill's "never"
-# rules in code while a task is active in this session (task.sh activate):
-#   - Edit / Write / MultiEdit / NotebookEdit only inside the active tasks'
-#     worktrees, the review scratch (<git-common-dir>/code-review) and temp
-#     dirs — never in the user's own checkout;
+# guard.sh — the task skill's PreToolUse hook, registered for the whole plugin
+# in hooks/hooks.json: only plugin hooks fire inside sub-agents, a hook in a
+# skill's frontmatter does not. It holds the skill's "never" rules in code
+# while a task is active in this session (task.sh activate), for the main
+# session and for every sub-agent it starts (they share its session id):
+#   - Edit / Write / MultiEdit / NotebookEdit, by who calls:
+#     · the builder (a sub-agent of type korvin89:builder) — inside the active
+#       tasks' worktrees, its report (report-*.md in an active task's scratch
+#       dir) and temp dirs;
+#     · the main session and any other sub-agent — the review scratch
+#       (<git-common-dir>/code-review) and temp dirs: they write no code.
+#     Never the user's own checkout. Only these tools are held: a file written
+#     through a Bash redirection is not seen;
 #   - Bash:
 #     · no raw `git push` (push.sh does it), no history rewrites or discards
 #       (rebase, reset --hard, stash, clean, commit --amend), no branch or
@@ -16,12 +24,16 @@
 #     · no GitHub writes outside the task scripts: gh pr / issue writes,
 #       gh run rerun/cancel, gh api mutations, -X/--method other than GET, or
 #       fields / --input on a REST call (an implicit POST).
+#     · a sub-agent never runs the installed task scripts (the directory this
+#       file is in): pushes, PRs, threads and the registry are the main
+#       session's. Copies of them inside a worktree are ordinary files.
 #   Quotes count as command separators, so `bash -c 'git push'` is caught; a
 #   message that merely mentions such a command is not.
 # With no active task for this session it says nothing and every call goes
 # through as usual. It never fails a call by crashing: errors allow.
 #
-# Input: the hook JSON on stdin (session_id, cwd, tool_name, tool_input).
+# Input: the hook JSON on stdin (session_id, cwd, tool_name, tool_input, and
+# inside a sub-agent agent_id, agent_type).
 # Output: nothing (no opinion), or a PreToolUse deny decision.
 
 set -u
@@ -35,6 +47,9 @@ command -v jq >/dev/null 2>&1 || exit 0
 session="$(jq -r '.session_id // empty' <<<"$input")"
 cwd="$(jq -r '.cwd // empty' <<<"$input")"
 tool="$(jq -r '.tool_name // empty' <<<"$input")"
+agent="$(jq -r '.agent_id // empty' <<<"$input")"
+builder=no
+[ -n "$agent" ] && [ "$(jq -r '.agent_type // empty' <<<"$input")" = "korvin89:builder" ] && builder=yes
 [ -n "$session" ] && [ -n "$cwd" ] || exit 0
 common="$(cd "$cwd" 2>/dev/null && git rev-parse --git-common-dir 2>/dev/null)" || exit 0
 root="$(cd "$cwd" && CDPATH='' cd -P -- "$common" && pwd -P)/code-review" || exit 0
@@ -55,15 +70,30 @@ case "$tool" in
     while [ ! -d "$dir" ] && [ "$dir" != / ]; do dir="$(dirname "$dir")"; done
     real="$(cd "$dir" && pwd -P)/"
     inside() { local r; r="$(cd "$1" 2>/dev/null && pwd -P)" || return 1; case "$real" in "$r"/*) return 0 ;; esac; return 1; }
-    # The scratch and the task worktrees first; then never the user's checkout,
-    # wherever it lives; then temp dirs.
-    inside "$root" && exit 0
-    while IFS= read -r ok; do [ -n "$ok" ] && inside "$ok" && exit 0; done <<<"$active"
+    # What the caller may write first; then never the user's checkout, wherever
+    # it lives; then temp dirs.
+    if [ "$builder" = yes ]; then
+      while IFS= read -r ok; do [ -n "$ok" ] && inside "$ok" && exit 0; done <<<"$active"
+      case "$(basename "$path")" in
+        report-*.md)
+          for f in "$root"/task-*/active; do
+            [ -f "$f" ] && [ "$(cat "$f")" = "$session" ] && [ "$real" = "${f%/active}/" ] && exit 0
+          done ;;
+      esac
+    else
+      inside "$root" && exit 0
+      while IFS= read -r ok; do
+        [ -n "$ok" ] && inside "$ok" \
+          && deny "A task is active in this session and you write no code: $path is in a task worktree, where only the korvin89:builder sub-agent edits. Give the change to a builder."
+      done <<<"$active"
+    fi
     main="$(cd "$cwd" && git worktree list --porcelain 2>/dev/null | awk '/^worktree / { print substr($0, 10); exit }')"
     if [ -n "$main" ] && ! inside "$main"; then
       for ok in "${TMPDIR:-/tmp}" /tmp /private/tmp /private/var/folders; do inside "$ok" && exit 0; done
     fi
-    deny "A task is active in this session: edits go only into its worktrees ($list) or the scratch dir. $path is outside them — for the user's own checkout, say «пауза» / pause (task.sh deactivate) first." ;;
+    [ "$builder" = no ] \
+      || deny "You edit only inside the task's worktrees ($list) and write your report (report-*.md) in the task's scratch dir. $path is outside them."
+    deny "A task is active in this session: files you write go only into the scratch dir; code goes into the task's worktrees ($list) through the korvin89:builder sub-agent. $path is outside them — for the user's own checkout, say «пауза» / pause (task.sh deactivate) first." ;;
 
   Bash)
     raw="$(jq -r '.tool_input.command // empty' <<<"$input")"
@@ -72,6 +102,13 @@ case "$tool" in
     lead='(^|[;&|(`]|\$\()[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
     git="${lead}git([[:space:]]+(-C[[:space:]]+[^[:space:]]+|-c[[:space:]]+[^[:space:]]+|--[a-z-]+(=[^[:space:]]+)?))*[[:space:]]+"
     end='([[:space:]]|;|$)'
+
+    if [ -n "$agent" ]; then
+      here="$(dirname "$0")"; here_real="$(CDPATH='' cd -P -- "$here" 2>/dev/null && pwd -P)" || here_real="$here"
+      case "$raw" in *"$here/"*|*"$here_real/"*)
+        deny "The task scripts are the main session's: a sub-agent does not push, open or edit the PR, answer threads or change the task registry. Commit in the worktree and report back." ;;
+      esac
+    fi
 
     has "${git}push${end}" \
       && deny "Raw git push is blocked while a task is active: push with the task's push.sh, which merges a moved branch, runs the checks and never forces."

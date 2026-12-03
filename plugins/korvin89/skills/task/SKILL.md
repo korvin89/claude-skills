@@ -8,12 +8,6 @@ description: >-
 disable-model-invocation: true
 argument-hint: "[<tracker key> | <issue> | <PR> | \"<task text>\"]"
 allowed-tools: Read, Grep, Glob, Edit, Write, Bash, Agent, AskUserQuestion
-hooks:
-  PreToolUse:
-    - matcher: "Edit|Write|MultiEdit|NotebookEdit|Bash"
-      hooks:
-        - type: command
-          command: "${CLAUDE_PLUGIN_ROOT}/skills/task/scripts/guard.sh"
 ---
 
 # Task
