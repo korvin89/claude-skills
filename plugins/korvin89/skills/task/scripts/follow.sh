@@ -3,8 +3,11 @@
 # follow.sh — the state of a whole task, and the watcher over its open PRs.
 #
 # Usage:
-#   follow.sh status <key>    JSON, one entry per unit: slug, branch, worktree,
-#                             PR, CI (ci.sh state), discussion (threads.sh scan),
+#   follow.sh status <key>    JSON: the task's size and approval, and one entry
+#                             per unit: slug, branch, worktree, its steps and
+#                             `next` (task.sh steps), exclusive checks
+#                             (excl.sh due), PR, CI (ci.sh state), discussion
+#                             (threads.sh scan), `manual` — the PR block's
 #                             manual steps; plus the parked events. The source
 #                             of truth after a context compaction
 #   follow.sh watch <key> [--interval S] [--max-interval S] [--quiet S]
@@ -116,11 +119,14 @@ case "$cmd" in
       else
         ci=null; th=null; st=null
       fi
-      units="$(jq -c --argjson u "$u" --argjson ci "$ci" --argjson th "$th" --argjson st "$st" \
-        '. + [$u + {ci: $ci, discussion: $th, steps: $st}]' <<<"$units")"
-    done < <(task_get "$KEY" '.units[] | @json')
+      ex=null
+      if [ -n "$wt" ] && [ -d "$wt" ]; then ex="$(bash "$HERE/excl.sh" due "$wt" 2>/dev/null || echo null)"; fi
+      units="$(jq -c --argjson u "$u" --argjson ci "$ci" --argjson th "$th" --argjson st "$st" --argjson ex "$ex" \
+        '. + [$u + {exclusive: $ex, ci: $ci, discussion: $th, manual: $st}]' <<<"$units")"
+    done < <(bash "$HERE/task.sh" steps "$KEY" | jq -c '.units[]')
     jq -n --argjson t "$(cat "$(task_dir "$KEY")/task.json")" --argjson units "$units" --argjson l "$(cat "$LEDGER")" \
-      '{key: $t.key, source: $t.source, base: $t.base, checks: $t.checks, units: $units, parked: $l.parked}' ;;
+      '{key: $t.key, source: $t.source, base: $t.base, size: ($t.size // null), approved: ($t.approved // null),
+        checks: $t.checks, units: $units, parked: $l.parked}' ;;
 
   watch)
     WATCH_INTERVAL=20; WATCH_MAX_INTERVAL=300
