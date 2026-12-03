@@ -50,12 +50,11 @@ deny() {
 }
 
 command -v jq >/dev/null 2>&1 || exit 0
-session="$(jq -r '.session_id // empty' <<<"$input")"
-cwd="$(jq -r '.cwd // empty' <<<"$input")"
-tool="$(jq -r '.tool_name // empty' <<<"$input")"
-agent="$(jq -r '.agent_id // empty' <<<"$input")"
+# One jq for the fields every call needs: this runs in every session.
+{ IFS= read -r session; IFS= read -r cwd; IFS= read -r tool; IFS= read -r agent; IFS= read -r agent_type; } < <(
+  jq -r '.session_id // "", .cwd // "", .tool_name // "", .agent_id // "", .agent_type // ""' <<<"$input" 2>/dev/null)
 builder=no
-[ -n "$agent" ] && [ "$(jq -r '.agent_type // empty' <<<"$input")" = "korvin89:builder" ] && builder=yes
+[ -n "$agent" ] && [ "$agent_type" = "korvin89:builder" ] && builder=yes
 [ -n "$session" ] && [ -n "$cwd" ] || exit 0
 common="$(cd "$cwd" 2>/dev/null && git rev-parse --git-common-dir 2>/dev/null)" || exit 0
 root="$(cd "$cwd" && CDPATH='' cd -P -- "$common" && pwd -P)/code-review" || exit 0
@@ -124,7 +123,7 @@ case "$tool" in
     fi
 
     if [ -n "$agent" ]; then
-      case "$raw" in *"$here/"*|*"$here_real/"*)
+      case "$raw" in *"$here"*|*"$here_real"*)
         deny "The task scripts are the main session's: a sub-agent does not push, open or edit the PR, answer threads or change the task registry. Commit in the worktree and report back." ;;
       esac
     fi
