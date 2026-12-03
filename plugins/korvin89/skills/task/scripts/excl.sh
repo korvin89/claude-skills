@@ -16,7 +16,8 @@
 #     - spends: the simulator; opens its window
 #     - money: yes
 #
-# A top-level bullet is a check: its name, then its command. Its sub-bullets:
+# A top-level bullet that starts with a backtick is a check: its name, then
+# its command. Its sub-bullets:
 #   paths   globs of the files it covers (`*` crosses directories; a directory
 #           covers what is under it). None: it covers every change
 #   free    the precondition: a command that exits non-zero while the resource
@@ -44,8 +45,9 @@
 #                                    record the result in the task ledger.
 #                                    --away: the user is not there
 #
-# The lock is ${XDG_STATE_HOME:-~/.local/state}/korvin89/exclusive.lock, held
-# for the length of one run; one left by a dead process is taken over. A busy
+# The lock is the file ${XDG_STATE_HOME:-~/.local/state}/korvin89/exclusive.lock
+# ("<pid> <task>/<unit>/<check>"), held for the length of one run; one left by
+# a dead process is taken over. A busy
 # resource is never freed by the script: that takes the user's word.
 #
 # Exit codes: 0 ok, the check passed · 4 bad usage, or no such check · 7 not a
@@ -79,7 +81,7 @@ section() {
     /^## / { on = ($0 ~ /^## Exclusive checks[[:space:]]*$/); next }
     !on { next }
     /^Worktree setup:/ { v = $0; sub(/^Worktree setup:/, "", v); print "setup\t" strip(v); next }
-    /^[-*] / {
+    /^[-*] +`/ {
       line = $0; sub(/^[-*] +/, "", line); i = index(line, ":")
       if (i > 1) print "check\t" strip(substr(line, 1, i - 1)) "\t" strip(substr(line, i + 1))
       next
@@ -130,7 +132,7 @@ case "$cmd" in
     [ $# -le 1 ] || usage
     step="${1:-}"
     if [ -n "$step" ]; then
-      range="$(task_get "$KEY" ".units[$IDX].steps // [] | map(select(.slug == \"$step\"))[0] | select(. != null and .base != null) | \"\(.base) \(.head // \"HEAD\")\"")"
+      range="$(task_get "$KEY" ".units[$IDX].steps // [] | map(select(.slug == \"$step\"))[0] | select(. != null and .base != null) | \"\(.base) \(if .status == \"done\" then .head else \"HEAD\" end)\"")"
       [ -n "$range" ] || die 4 "No started step $step in unit $UNIT."
     else
       range="$(git -C "$wt" merge-base HEAD "origin/$BASE" 2>/dev/null || git -C "$wt" rev-parse HEAD) HEAD"
@@ -150,7 +152,7 @@ case "$cmd" in
           if [ "$(jq -r .rc <<<"$rec")" = 0 ]; then state=passed; else state=failed; fi
         fi
       fi
-      steps="$(task_get "$KEY" ".units[$IDX].steps // [] | .[] | select(.base != null) | \"\(.slug) \(.base) \(.head // \"HEAD\")\"" \
+      steps="$(task_get "$KEY" ".units[$IDX].steps // [] | .[] | select(.base != null) | \"\(.slug) \(.base) \(if .status == \"done\" then .head else \"HEAD\" end)\"" \
         | while read -r slug from to; do
             if covers "$c" <<<"$(changed "$from" "$to")"; then printf '%s\n' "$slug"; fi
           done \
@@ -176,16 +178,20 @@ case "$cmd" in
 
     lock="${XDG_STATE_HOME:-$HOME/.local/state}/korvin89/exclusive.lock"
     mkdir -p "$(dirname "$lock")"
-    if ! mkdir "$lock" 2>/dev/null; then
-      read -r pid who < "$lock/owner" 2>/dev/null || pid=""
-      if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    # Created only if absent (noclobber), with its owner in the same write.
+    take() { ( set -o noclobber; printf '%s %s\n' "$$" "$KEY/$UNIT/$name" > "$lock" ) 2>/dev/null; }
+    if ! take; then
+      pid=""; who=""
+      read -r pid who < "$lock" 2>/dev/null || true
+      # No owner yet: another run is taking it right now.
+      [ -n "$pid" ] || die 12 "Another exclusive check has just started on this machine; $name waits."
+      if kill -0 "$pid" 2>/dev/null; then
         die 12 "Another exclusive check is running on this machine ($who, pid $pid); $name waits."
       fi
-      rm -rf "$lock"
-      mkdir "$lock" 2>/dev/null || die 12 "Another exclusive check has just started on this machine; $name waits."
+      rm -f "$lock"
+      take || die 12 "Another exclusive check has just started on this machine; $name waits."
     fi
-    printf '%s %s\n' "$$" "$KEY/$UNIT/$name" > "$lock/owner"
-    trap 'rm -rf "$lock"' EXIT
+    trap 'rm -f "$lock"' EXIT
 
     if [ -n "$free" ] && ! (cd "$wt" && bash -c "$free") >/dev/null 2>&1; then
       die 12 "The resource $name needs is busy (\`$free\` failed); it is freed only by the user's word."
