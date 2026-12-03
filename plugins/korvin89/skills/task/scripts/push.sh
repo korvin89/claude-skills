@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 #
 # push.sh — the only way a task pushes. In the unit's worktree, in order:
+#   0. refuse while a step of the unit is not attested (task.sh step attest),
+#      or a stop after a step is not released by the user: nothing unread
+#      is pushed. A unit without steps (an adopted PR) passes. HEAD is not
+#      compared with the last attested commit: fixes for review triggers come
+#      on top of it;
 #   1. refuse uncommitted changes: everything pushed is committed;
 #   2. fetch the unit's branch; when it moved on the remote (the author pushed,
 #      "Commit suggestion", "Update branch"), merge it in — never rebase. On a
@@ -18,6 +23,7 @@
 #             · 10 a check failed (its output tail is printed) · 11 the remote
 #             branch moved and merging it conflicts ("CONFLICT <path>" lines;
 #             the merge is in progress) · 12 the push was rejected; run again
+#             · 13 a step is not attested, or its stop not released
 
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
@@ -34,6 +40,11 @@ if [ "$detached" != true ]; then
   [ "$(git -C "$wt" symbolic-ref --quiet --short HEAD || true)" = "$branch" ] \
     || die 7 "$wt is not on its branch $branch; nothing pushed."
 fi
+
+# 0. Every step is attested and every stop released.
+jq -e ".units[$idx].steps // [] | all(.[]; .status == \"done\" and ((.stop | not) or .released != null))" \
+  "$(task_dir "$key")/task.json" >/dev/null \
+  || die 13 "A step of this unit is not attested, or the user has not released its stop (task.sh steps $key). Nothing pushed."
 
 # 1. Everything pushed is committed — and a merge needs a clean tree.
 [ -z "$(git -C "$wt" status --porcelain)" ] || die 7 "$wt has uncommitted changes (or a merge in progress); commit or resolve them first. Nothing pushed."

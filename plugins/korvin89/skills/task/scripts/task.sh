@@ -16,9 +16,53 @@
 #                                the lint/test commands push.sh runs before a push
 #   task.sh unit <key> <slug> [--after <slug>]
 #                                add a plan unit (one PR); branch <key>-<slug>
+#   task.sh size <key> small|medium|large
+#                                the task's size on the scale ladder
+#   task.sh approve <key>        the user approved the plan: needs plan.md, a
+#                                size, a unit, and a step in every unit
+#   task.sh step add <key> <unit> <step> [--stop]
+#                                add a step to a unit, in build order; --stop:
+#                                after it, show the result and wait for the user
+#   task.sh step build <key> <unit> <step> [--agent <id>]
+#                                a builder starts or continues the step; <id> is
+#                                the sub-agent to continue. The first call
+#                                records where the step begins (`base`: for a
+#                                unit's first step the merge base with
+#                                origin/<base>, else HEAD). On an attested step
+#                                it reopens it: rework starts at HEAD with a
+#                                fresh count of review rounds
+#   task.sh step diff <key> <unit> <step>
+#                                write what the builder committed in this pass
+#                                (`from`..HEAD; a base merge inside it shows too)
+#                                to <scratch>/review-<unit>-<step>.diff and
+#                                print the path
+#   task.sh step review <key> <unit> <step>
+#                                a critics' round begins: `diff`, and count the
+#                                round. With two rounds spent the diff is still
+#                                written, exit 8
+#   task.sh step attest <key> <unit> <step>
+#                                the main session read the diff and vouches for
+#                                it: the step is done at HEAD
+#   task.sh step release <key> <unit> <step>
+#                                the user saw a --stop step and let work go on
+#   task.sh steps <key>          JSON, one entry per unit with its steps (plus
+#                                commits in the current pass, and whether the
+#                                builder's report exists) and `next`:
+#                                "wait <unit>" (its parent has not merged),
+#                                "create" (no worktree yet), "build <step>",
+#                                "review <step>" (critics or attestation),
+#                                "stop <step>" (waits for the user), "push"
+#                                (every step attested, no PR), "follow" (a PR),
+#                                "none" (a unit without steps: an adopted PR),
+#                                "done". Resume reads it
+#   task.sh decision <key> [--chosen] [<file>]
+#                                append a dated entry (the file, or stdin) to
+#                                brief.md under "## Decisions — the user's", or
+#                                with --chosen under "## Chosen without the user"
 #   task.sh park <key> <id> <lift> [<note>]
 #                                park an event until <lift> changes: head:<sha>,
-#                                base:<sha> or comment:<n> (threads.sh `mine`)
+#                                base:<sha>, comment:<n> (threads.sh `mine`), or
+#                                user — only the user's word lifts it (unpark)
 #   task.sh unpark <key> <id>
 #   task.sh seen <key> <comment-id>…
 #                                comments read that ask for nothing
@@ -32,12 +76,13 @@
 # the issue as "#N" or by URL, or names the tracker key as a word.
 #
 # Exit codes: 0 ok · 2 not a git repo · 3 gh missing · 4 bad usage · 6 jq missing
-#             · 9 the task is driven by another session
+#             · 7 a step command refused (the message says why) · 8 no review
+#             round left · 9 the task is driven by another session
 
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
 
-usage() { die 4 "Usage: task.sh resolve|init|list|show|checks|unit|park|unpark|seen|activate|deactivate … (see the header)"; }
+usage() { die 4 "Usage: task.sh resolve|init|list|show|checks|unit|size|approve|step|steps|decision|park|unpark|seen|activate|deactivate … (see the header)"; }
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die 2 "Not inside a git repository."
 [ $# -ge 1 ] || usage
 cmd="$1"; shift
@@ -135,7 +180,7 @@ case "$cmd" in
     jq -n --arg k "$key" --arg kind "$kind" --arg ref "$ref" --arg url "$url" --arg base "$base" \
       --arg remote "$(git remote get-url origin 2>/dev/null || true)" \
       '{key: $k, source: {kind: $kind, ref: $ref, url: (if $url == "" then null else $url end)},
-        base: $base, origin: $remote, checks: [], units: []}' > "$dir/task.json"
+        base: $base, origin: $remote, size: null, approved: null, checks: [], units: []}' > "$dir/task.json"
     echo '{"parked": [], "seen": []}' > "$dir/ledger.json"
     cat > "$dir/brief.md"
     printf '%s\n' "$dir" ;;
@@ -172,9 +217,153 @@ case "$cmd" in
       --arg s "$slug" --arg k "$key" --arg a "$after"
     printf '%s-%s\n' "$key" "$slug" ;;
 
+  size)
+    [ $# -eq 2 ] || usage
+    case "$2" in small|medium|large) ;; *) die 4 "A size is small, medium or large: $2" ;; esac
+    task_set "$1" '.size = $s' --arg s "$2" ;;
+
+  approve)
+    [ $# -eq 1 ] || usage
+    key="$1"; dir="$(task_dir "$key")"
+    [ -s "$dir/plan.md" ] || die 4 "No plan to approve: write $dir/plan.md first."
+    jq -e '.size != null' "$dir/task.json" >/dev/null || die 4 "Set the size first: task.sh size $key small|medium|large"
+    jq -e '(.units | length) > 0 and all(.units[]; (.steps // []) | length > 0)' "$dir/task.json" >/dev/null \
+      || die 4 "Every unit needs at least one step (task.sh unit, task.sh step add)."
+    task_lock "$key"
+    task_set "$key" '.approved = $d' --arg d "$(date +%Y-%m-%d)"
+    printf 'plan of %s approved\n' "$key" ;;
+
+  step)
+    [ $# -ge 4 ] || usage
+    verb="$1"; key="$2"; unit="$3"; step="$4"; shift 4
+    case "$unit$step" in ""|*[!a-z0-9-]*) die 4 "Unit and step slugs are lower-case letters, digits and dashes: $unit $step" ;; esac
+    dir="$(task_dir "$key")"; file="$dir/task.json"
+    [ -f "$file" ] || die 4 "No task $key in this repository."
+    u="$(task_get "$key" "[.units[].slug] | index(\"$unit\") // empty")"
+    [ -n "$u" ] || die 4 "No unit $unit in task $key."
+    s="$(task_get "$key" "[(.units[$u].steps // [])[].slug] | index(\"$step\") // empty")"
+    wt="$(task_get "$key" ".units[$u].worktree // empty")"
+    if [ "$verb" != add ]; then
+      [ -n "$s" ] || die 4 "No step $step in unit $unit; add it with task.sh step add."
+      [ -n "$wt" ] && [ -d "$wt" ] || die 7 "Unit $unit has no worktree yet: wt.sh create $key $unit."
+      st="$(task_get "$key" ".units[$u].steps[$s].status")"
+    fi
+    clean() { [ -z "$(git -C "$wt" status --porcelain)" ] || die 7 "$wt has uncommitted changes: the builder commits its work first."; }
+    write_diff() {
+      local from; from="$(task_get "$key" ".units[$u].steps[$s].from // empty")"
+      [ -n "$from" ] || die 7 "Step $step has not been started (task.sh step build)."
+      git -C "$wt" diff "$from" HEAD > "$dir/review-$unit-$step.diff"
+      printf '%s\n' "$dir/review-$unit-$step.diff"
+    }
+    task_lock "$key"
+    case "$verb" in
+      add)
+        stop=false
+        case "${1:-}" in --stop) stop=true ;; "") ;; *) usage ;; esac
+        [ -z "$s" ] || die 4 "Step $step already exists in unit $unit."
+        task_set "$key" ".units[$u].steps = ((.units[$u].steps // []) + [{slug: \$s, stop: (\$stop == \"true\"), status: \"planned\",
+                          base: null, from: null, head: null, rounds: 0, builder: null, released: null}])" \
+          --arg s "$step" --arg stop "$stop" ;;
+      build)
+        agent=""
+        case "${1:-}" in --agent) agent="${2:-}"; [ -n "$agent" ] || usage ;; "") ;; *) usage ;; esac
+        jq -e '.approved != null' "$file" >/dev/null || die 7 "The plan of $key is not approved; no code before that (task.sh approve)."
+        jq -e --arg s "$step" ".units[$u].steps | all(.[]; .slug == \$s or .status == \"planned\" or .status == \"done\")" "$file" >/dev/null \
+          || die 7 "Another step of $unit is being built or reviewed; a unit works one step at a time."
+        jq -e ".units[$u].steps[:$s] | all(.[]; .status == \"done\" and ((.stop | not) or .released != null))" "$file" >/dev/null \
+          || die 7 "A step before $step is not attested, or its stop is not released by the user."
+        head="$(git -C "$wt" rev-parse HEAD)"
+        case "$st" in
+          planned)
+            start="$head"
+            if [ "$s" = 0 ]; then
+              start="$(git -C "$wt" merge-base HEAD "origin/$(task_get "$key" .base)" 2>/dev/null || printf '%s' "$head")"
+            fi
+            task_set "$key" ".units[$u].steps[$s] |= (.base = \$b | .from = \$b)" --arg b "$start" ;;
+          done)
+            task_set "$key" ".units[$u].steps[$s] |= (.from = \$h | .rounds = 0)" --arg h "$head" ;;
+        esac
+        task_set "$key" ".units[$u].steps[$s] |= (.status = \"building\" | .builder = (if \$a == \"\" then .builder else \$a end))" --arg a "$agent" ;;
+      diff)
+        write_diff ;;
+      review)
+        case "$st" in building|review) ;; *) die 7 "Step $step is $st: nothing to review (task.sh step build first)." ;; esac
+        clean
+        write_diff
+        [ "$(task_get "$key" ".units[$u].steps[$s].rounds")" -lt 2 ] \
+          || die 8 "Step $step has had its two review rounds: attest it, and keep what is left for the report."
+        task_set "$key" ".units[$u].steps[$s] |= (.status = \"review\" | .rounds += 1)" ;;
+      attest)
+        case "$st" in building|review) ;; *) die 7 "Step $step is $st: nothing to attest." ;; esac
+        clean
+        from="$(task_get "$key" ".units[$u].steps[$s].from")"
+        [ "$(git -C "$wt" rev-list --count "$from..HEAD")" -gt 0 ] || die 7 "Step $step has no commits since $from: nothing to attest."
+        task_set "$key" ".units[$u].steps[$s] |= (.status = \"done\" | .head = \$h)" --arg h "$(git -C "$wt" rev-parse HEAD)" ;;
+      release)
+        jq -e ".units[$u].steps[$s] | .status == \"done\" and .stop" "$file" >/dev/null \
+          || die 7 "Step $step is not an attested stop: nothing to release."
+        task_set "$key" ".units[$u].steps[$s].released = \$d" --arg d "$(date +%Y-%m-%d)" ;;
+      *) usage ;;
+    esac ;;
+
+  steps)
+    [ $# -eq 1 ] || usage
+    key="$1"; dir="$(task_dir "$key")"
+    [ -f "$dir/task.json" ] || die 4 "No task $key in this repository."
+    # What only git and the scratch know: commits of the current pass, the report.
+    extra="$(task_get "$key" '.units[] | . as $u | (.steps // [])[] | [$u.slug, .slug, ($u.worktree // ""), (.from // "")] | @tsv' \
+      | while IFS=$'\t' read -r unit step wt from; do
+          n=null
+          if [ -n "$wt" ] && [ -n "$from" ] && [ -d "$wt" ]; then n="$(git -C "$wt" rev-list --count "$from..HEAD" 2>/dev/null || echo null)"; fi
+          r=false; [ -f "$dir/report-$unit-$step.md" ] && r=true
+          jq -n -c --arg k "$unit/$step" --argjson n "$n" --argjson r "$r" '{key: $k, commits: $n, report: $r}'
+        done | jq -s -c 'map({(.key): {commits, report}}) | add // {}')"
+    jq --argjson x "$extra" '
+      def nxt($units): . as $u
+        | if .status == "done" then "done"
+          elif .worktree == null and .after != null and any($units[]; .slug == $u.after and .status != "done") then "wait \(.after)"
+          elif .worktree == null then "create"
+          else ([(.steps // [])[]
+                 | if .status == "planned" or .status == "building" then "build \(.slug)"
+                   elif .status == "review" then "review \(.slug)"
+                   elif .stop and .released == null then "stop \(.slug)"
+                   else empty end] | first)
+               // (if (.steps // []) | length == 0 then "none" elif .pr == null then "push" else "follow" end)
+          end;
+      .units as $units
+      | {key, size: (.size // null), approved: (.approved // null),
+         units: [.units[] | . as $u
+                 | .steps = [(.steps // [])[] | . + ($x["\($u.slug)/\(.slug)"] // {})]
+                 | .next = ($u | nxt($units))]}' "$dir/task.json" ;;
+
+  decision)
+    [ $# -ge 1 ] || usage
+    key="$1"; shift; heading="## Decisions — the user's"
+    case "${1:-}" in --chosen) heading="## Chosen without the user"; shift ;; esac
+    [ $# -le 1 ] || usage
+    brief="$(task_dir "$key")/brief.md"
+    [ -f "$brief" ] || die 4 "No task $key in this repository."
+    if [ $# -eq 1 ]; then text="$(cat "$1")"; else text="$(cat)"; fi
+    [ -n "$text" ] || die 4 "Nothing to record: give the decision as a file or on stdin."
+    entry="- $(date +%Y-%m-%d): $(printf '%s' "$text" | sed '2,$s/^/  /')"
+    tmp="$(mktemp "$brief.XXXXXX")"
+    if grep -Fxq -- "$heading" "$brief"; then
+      # After the section's last line, before the blank lines that close it.
+      H="$heading" E="$entry" awk '
+        function flush() { while (held > 0) { print ""; held-- } }
+        on && /^## / { print ENVIRON["E"]; on = 0 }
+        on && /^[[:space:]]*$/ { held++; next }
+        { flush(); print }
+        $0 == ENVIRON["H"] { on = 1 }
+        END { if (on) print ENVIRON["E"]; flush() }' "$brief" > "$tmp"
+    else
+      { cat "$brief"; printf '\n%s\n\n%s\n' "$heading" "$entry"; } > "$tmp"
+    fi
+    mv "$tmp" "$brief" ;;
+
   park)
     [ $# -eq 3 ] || [ $# -eq 4 ] || usage
-    case "$3" in head:?*|base:?*|comment:[0-9]*) ;; *) die 4 "A lift is head:<sha>, base:<sha> or comment:<n>: $3" ;; esac
+    case "$3" in head:?*|base:?*|comment:[0-9]*|user) ;; *) die 4 "A lift is head:<sha>, base:<sha>, comment:<n> or user: $3" ;; esac
     ledger_update "$1" '.parked = ([.parked[] | select(.id != $id)] + [{id: $id, lift: $lift, note: $note}])' \
       --arg id "$2" --arg lift "$3" --arg note "${4:-}" ;;
 
