@@ -6,8 +6,9 @@
 # Every review keeps its scratch in <git-common-dir>/code-review/<key>/, where
 # <key> is pr-<N> for a pull request, local-<id> for a review without one (one
 # per checkout: <id> is the cksum of the checkout's top-level path), and
-# task-<key> for a task of the task skill (its layout: task/scripts/common.sh;
-# its worktrees live next to the repository and are covered too):
+# task-<key> for a task of the task and design skills (its layout — the plan,
+# builders' reports, step diffs, logs of checks: task/scripts/common.sh; its
+# worktrees live next to the repository and are covered too):
 #   pr.url             the PR the scratch belongs to (pr-<N>)
 #   owner              the checkout the scratch belongs to (local-<id>)
 #   head/              the PR head worktree (code-review)

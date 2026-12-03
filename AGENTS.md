@@ -2,7 +2,8 @@
 
 A Claude Code plugin marketplace. `.claude-plugin/marketplace.json` lists the
 plugins; each plugin is `plugins/<name>/` with `.claude-plugin/plugin.json` and
-`skills/<skill>/SKILL.md`, invoked as `<plugin>:<skill>`. `README.md` and
+`skills/<skill>/SKILL.md`, invoked as `<plugin>:<skill>`; its sub-agents are
+`agents/<name>.md` and its hooks `hooks/hooks.json`. `README.md` and
 `docs/` are for consumers only: README is install, update and an overview of
 the skills; `docs/<skill>.md` is one skill's full guide, kept outside the
 plugin so it is not shipped. Publishing and development notes live here;
@@ -41,3 +42,10 @@ any branch with a PR into `main`. It takes effect on merge.
   lines it touches, in the same PR.
 - Scripts are tested against throwaway git repos and a `gh` shim on `PATH`;
   nothing touches a live PR.
+- `hooks/hooks.json` runs in every session that has the plugin enabled, and
+  inside its sub-agents; a hook in a skill's frontmatter does not reach
+  sub-agents, and a plugin agent's own `hooks` are ignored. A hook there must
+  stay silent and cheap outside its skill: `guard.sh` exits unless a task is
+  active in the session. It is tested by feeding it hook JSON, and live with
+  `claude -p --plugin-dir ./plugins/korvin89 --session-id <uuid>` in a
+  throwaway repo.
