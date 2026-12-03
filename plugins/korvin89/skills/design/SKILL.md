@@ -8,7 +8,7 @@ description: >-
   approves. The task skill then builds that plan.
 disable-model-invocation: true
 argument-hint: "<task key | issue | \"<task text>\">"
-allowed-tools: Read, Grep, Glob, Write, Bash, Agent, AskUserQuestion, WebFetch, WebSearch
+allowed-tools: Read, Grep, Glob, Bash, Agent, AskUserQuestion, WebFetch, WebSearch
 ---
 
 # Design
@@ -24,6 +24,15 @@ The task registry is the task skill's: run its script as
 that start with `#` in single quotes. Its header documents the subcommands;
 read it before first use. `<key>` is the task key and `<scratch>` the task
 dir `task.sh init` prints; both skills share it.
+
+Your two files reach the scratch through `task.sh put`, as a quoted heredoc —
+the Write tool asks the user about every file under `.git`:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/skills/task/scripts/task.sh" put <key> plan.md <<'TEXT'
+…
+TEXT
+```
 
 Working language is Russian: everything you say to the user. `brief.md`,
 `plan.md` and briefs for sub-agents are in English, with the user's own words
@@ -132,8 +141,8 @@ them. Repeat this step when the answers open new questions.
 
 ## Step 6 — The brief and the plan
 
-**`<scratch>/brief.md`** — written in full with the Write tool. A builder who
-has not seen this conversation works from it:
+**`<scratch>/brief.md`** — put in full (`task.sh put <key> brief.md`). A
+builder who has not seen this conversation works from it:
 
 ```markdown
 # <key>: <title>
@@ -155,8 +164,8 @@ The task as the user gave it, and its source.
 - what must be true when the task is done.
 ```
 
-Later answers are added by `task.sh decision <key> [--chosen] <file>`, which
-dates them under those two headings: also the task skill's way to record an
+Later answers are added by `task.sh decision <key> [--chosen]` (the text as a
+heredoc), which dates them under those two headings: also the task skill's way to record an
 answer the user gives during the build. Keep the headings as they are.
 
 **`<scratch>/plan.md`** — the format is fixed; the builders and the critics

@@ -43,9 +43,21 @@ task dir `task.sh init` prints. Run every script as
 `bash "${CLAUDE_SKILL_DIR}/scripts/<name>.sh" …`, with arguments that start
 with `#` in single quotes.
 
-Files you write yourself (the plan, a builder's findings, the PR block) live
-in `<scratch>` and are written with the Write tool. A Bash heredoc is refused
-by the guard as soon as its text mentions a command such as `git push`.
+Files you write yourself (the plan, findings for a builder, the PR block) live
+in `<scratch>` and get there through `task.sh put`, as a quoted heredoc and
+the only statement of the Bash call:
+
+```bash
+bash "${CLAUDE_SKILL_DIR}/scripts/task.sh" put <key> <name> <<'TEXT'
+…
+TEXT
+```
+
+It prints the file's path. The guard lets exactly this form through without
+reading the text, which may name any command; `task.sh decision` takes its
+text the same way. The Write tool asks the user about every file under
+`.git`, and any other heredoc is refused as soon as its text mentions a
+command such as `git push`.
 
 ## Scale
 
@@ -102,8 +114,9 @@ plan; the user corrects it when approving.
   - A command that needed no code, and information you have shown, go to
     `task.sh seen <key> <id>…`.
   - What you cannot do now goes to `task.sh park <key> <id> <lift> <note>`.
-  - The user's decisions go to `task.sh decision <key> <file>`, which dates
-    them into `brief.md`; `--chosen` for what was chosen without them.
+  - The user's decisions go to `task.sh decision <key>` (the text as a
+    heredoc), which dates them into `brief.md`; `--chosen` for what was chosen
+    without them.
 - **Only you write to GitHub**, only through the scripts. A builder commits;
   it never pushes.
 - **Never** — you or a builder:
@@ -177,7 +190,7 @@ user to finish it there.
    `package.json` scripts, a Makefile). If they are unclear, ask once. Then
    `task.sh checks <key> '<cmd>'…`. `push.sh` runs them before every push,
    and the builder runs them as it works.
-4. **Plan.** Write `<scratch>/plan.md` in the format below: one unit, one
+4. **Plan.** `task.sh put <key> plan.md`, in the format below: one unit, one
    step, its acceptance criteria. No plan critic at this size.
 5. **Approval.** Show the plan and its size in Russian and ask with
    `AskUserQuestion`: «Утвердить план?» — `Утвердить` / `Поправить` (with free
@@ -234,7 +247,7 @@ Then, for each step in order:
    plan: <scratch>/plan.md
    worktree: <wt>
    checks: <the commands from task.sh show>
-   report: <scratch>/report-<unit>-<step>.md
+   report: bash "<the scripts dir, absolute>/task.sh" put <key> report-<unit>-<step>.md
    ```
 
    Once it has an id, record it:
@@ -247,7 +260,7 @@ Then, for each step in order:
      one by one: collect them while other units build, and ask
      (`AskUserQuestion`, each with the builder's default) once nothing else
      can move, at a stop, or before the push. Record each answer with
-     `task.sh decision <key> <file>`, then answer the builder.
+     `task.sh decision <key>`, then answer the builder.
 
    The builder has already committed what does not depend on the question.
    Later steps of the same unit are built on this one and wait for it; other
@@ -267,8 +280,8 @@ Then, for each step in order:
    `brief.md` and `plan.md` with the step's criteria, and `<wt>` to read whole
    files in. Ask for the rubric's finding format.
 
-   A finding both reported is high confidence. Write the real ones to
-   `<scratch>/findings-<unit>-<step>.md` and pass it to the same builder;
+   A finding both reported is high confidence. Put the real ones into
+   `findings-<unit>-<step>.md` and pass it to the same builder;
    when it is done, review again. At most 2 rounds: on exit 8 the diff is
    still written, and you go on to attest. Keep the other findings for the
    report.
@@ -320,7 +333,7 @@ Then, for each step in order:
 
 A step that is already attested goes back to its builder when a remark at a
 stop changes it, an exclusive check fails, or `push.sh` fails a check:
-1. write what to fix to a file in `<scratch>`;
+1. put what to fix into a file in `<scratch>`;
 2. `task.sh step build <key> <unit> <step>` — it reopens the step; the diff
    now starts at the rework;
 3. pass the file to the step's builder (*Continuing a builder*);
@@ -340,7 +353,7 @@ them when cutting the plan; the user sees and corrects them when approving.
    unit's last step;
 3. wait for the user's word.
    - Go on: `task.sh step release <key> <unit> <step>`.
-   - A remark that changes a decision: `task.sh decision <key> <file>`, then
+   - A remark that changes a decision: `task.sh decision <key>`, then
      *Rework*, and show the result again. When it changes the steps still to
      come, update `plan.md`, show the change, and on the user's word
      `task.sh step add` / `step drop` and `task.sh approve` again.
@@ -401,11 +414,12 @@ or with `kill "$(cat <scratch>/watch-task.pid)"`.
 
 **A fix outside the steps.** After the PR is open — and on an adopted PR
 always — a code change answers a trigger and belongs to no step:
-1. write the trigger to `<scratch>/fix-<n>.md` (`<n>` is the comment id, or
-   the check's name): the comment's text and the instruction after `valid`,
-   or the failed check and its log; and the trailer the commits must carry;
+1. put the trigger into `fix-<n>.md` (`<n>` is the comment id, or the check's
+   name): the comment's text and the instruction after `valid`, or the failed
+   check and its log; and the trailer the commits must carry;
 2. spawn a `korvin89:builder` with the usual brief, `fix: <scratch>/fix-<n>.md`
-   in place of the step, and `report: <scratch>/report-<unit>-fix-<n>.md`;
+   in place of the step, and a report command that puts
+   `report-<unit>-fix-<n>.md`;
 3. read what it committed — `git -C <wt> log` and `git -C <wt> diff` over
    `<remote>/<branch>..HEAD` — against the trigger, and check the trailer is
    there. A mismatch goes back to the same builder;

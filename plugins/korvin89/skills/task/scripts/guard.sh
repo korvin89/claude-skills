@@ -7,8 +7,7 @@
 # session and for every sub-agent it starts (they share its session id):
 #   - Edit / Write / MultiEdit / NotebookEdit, by who calls:
 #     · the builder (a sub-agent of type korvin89:builder) — inside the active
-#       tasks' worktrees, its report (report-*.md in an active task's scratch
-#       dir) and temp dirs;
+#       tasks' worktrees and temp dirs;
 #     · the main session and any other sub-agent — the review scratch
 #       (<git-common-dir>/code-review) and temp dirs: they write no code.
 #     Never the user's own checkout. Only these tools are held: a file written
@@ -26,7 +25,14 @@
 #       fields / --input on a REST call (an implicit POST).
 #     · a sub-agent never runs the installed task scripts (the directory this
 #       file is in): pushes, PRs, threads and the registry are the main
-#       session's. Copies of them inside a worktree are ordinary files.
+#       session's. Copies of them inside a worktree are ordinary files;
+#     · one command is data, not commands, and is not searched: a quoted
+#       heredoc piped into the installed task.sh put / decision, as the only
+#       statement —
+#         bash "<scripts>/task.sh" put <key> <name> <<'TAG' … TAG
+#       That is how files reach the scratch (plan, findings, PR block): their
+#       text may name any command. A sub-agent may use it only to put its
+#       own report-*.md.
 #   Quotes count as command separators, so `bash -c 'git push'` is caught; a
 #   message that merely mentions such a command is not.
 # With no active task for this session it says nothing and every call goes
@@ -74,12 +80,6 @@ case "$tool" in
     # it lives; then temp dirs.
     if [ "$builder" = yes ]; then
       while IFS= read -r ok; do [ -n "$ok" ] && inside "$ok" && exit 0; done <<<"$active"
-      case "$(basename "$path")" in
-        report-*.md)
-          for f in "$root"/task-*/active; do
-            [ -f "$f" ] && [ "$(cat "$f")" = "$session" ] && [ "$real" = "${f%/active}/" ] && exit 0
-          done ;;
-      esac
     else
       inside "$root" && exit 0
       while IFS= read -r ok; do
@@ -92,7 +92,7 @@ case "$tool" in
       for ok in "${TMPDIR:-/tmp}" /tmp /private/tmp /private/var/folders; do inside "$ok" && exit 0; done
     fi
     [ "$builder" = no ] \
-      || deny "You edit only inside the task's worktrees ($list) and write your report (report-*.md) in the task's scratch dir. $path is outside them."
+      || deny "You edit only inside the task's worktrees ($list). $path is outside them; your report goes through the command your brief gives."
     deny "A task is active in this session: files you write go only into the scratch dir; code goes into the task's worktrees ($list) through the korvin89:builder sub-agent. $path is outside them — for the user's own checkout, say «пауза» / pause (task.sh deactivate) first." ;;
 
   Bash)
@@ -103,8 +103,27 @@ case "$tool" in
     git="${lead}git([[:space:]]+(-C[[:space:]]+[^[:space:]]+|-c[[:space:]]+[^[:space:]]+|--[a-z-]+(=[^[:space:]]+)?))*[[:space:]]+"
     end='([[:space:]]|;|$)'
 
+    here="$(dirname "$0")"; here_real="$(CDPATH='' cd -P -- "$here" 2>/dev/null && pwd -P)" || here_real="$here"
+    # A quoted heredoc into task.sh put / decision, and nothing else: its body
+    # is a file's text. Sets $put to "<verb> <args…>".
+    put=""
+    while [ "${raw%$'\n'}" != "$raw" ]; do raw="${raw%$'\n'}"; done
+    first="${raw%%$'\n'*}"
+    for p in "bash \"$here/task.sh\" " "bash $here/task.sh " "bash \"$here_real/task.sh\" " "bash $here_real/task.sh "; do
+      case "$first" in "$p"*) put="${first#"$p"}"; break ;; esac
+    done
+    if [ -n "$put" ] && [ "$first" != "$raw" ] \
+       && printf '%s' "$put" | grep -Eq "^(put|decision)( +[A-Za-z0-9._-]+)+ +<<'[A-Za-z_]+'$"; then
+      tag="${put##*<<\'}"; tag="${tag%\'}"; put="${put%% <<*}"
+      body="${raw#*$'\n'}"
+      if [ "${raw##*$'\n'}" = "$tag" ] && [ "$body" != "$tag" ] && ! printf '%s\n' "${body%$'\n'*}" | grep -Fxq -- "$tag"; then
+        [ -z "$agent" ] && exit 0
+        printf '%s' "$put" | grep -Eq '^put +[A-Za-z0-9._-]+ +report-[A-Za-z0-9._-]+\.md$' && exit 0
+        deny "A sub-agent puts only its own report into the task's scratch: task.sh put <key> report-….md."
+      fi
+    fi
+
     if [ -n "$agent" ]; then
-      here="$(dirname "$0")"; here_real="$(CDPATH='' cd -P -- "$here" 2>/dev/null && pwd -P)" || here_real="$here"
       case "$raw" in *"$here/"*|*"$here_real/"*)
         deny "The task scripts are the main session's: a sub-agent does not push, open or edit the PR, answer threads or change the task registry. Commit in the worktree and report back." ;;
       esac

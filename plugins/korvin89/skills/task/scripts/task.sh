@@ -58,6 +58,12 @@
 #                                (every step attested, no PR), "follow" (a PR),
 #                                "none" (a unit without steps: an adopted PR),
 #                                "done". Resume reads it
+#   task.sh put <key> <name>     write stdin to <scratch>/<name> and print the
+#                                path: how the plan, findings for a builder, a
+#                                PR block or a builder's report reach the
+#                                scratch (the guard lets a quoted heredoc into
+#                                this command through unread). Not the
+#                                registry's own files
 #   task.sh decision <key> [--chosen] [<file>]
 #                                append a dated entry (the file, or stdin) to
 #                                brief.md under "## Decisions — the user's", or
@@ -85,7 +91,7 @@
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
 
-usage() { die 4 "Usage: task.sh resolve|init|list|show|checks|unit|size|approve|step|steps|decision|park|unpark|seen|activate|deactivate … (see the header)"; }
+usage() { die 4 "Usage: task.sh resolve|init|list|show|checks|unit|size|approve|step|steps|put|decision|park|unpark|seen|activate|deactivate … (see the header)"; }
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die 2 "Not inside a git repository."
 [ $# -ge 1 ] || usage
 cmd="$1"; shift
@@ -341,6 +347,18 @@ case "$cmd" in
          units: [.units[] | . as $u
                  | .steps = [(.steps // [])[] | . + ($x["\($u.slug)/\(.slug)"] // {})]
                  | .next = ($u | nxt($units))]}' "$dir/task.json" ;;
+
+  put)
+    [ $# -eq 2 ] || usage
+    dir="$(task_dir "$1")"; name="$2"
+    [ -f "$dir/task.json" ] || die 4 "No task $1 in this repository."
+    case "$name" in
+      ""|.*|*[!A-Za-z0-9._-]*|task.json|ledger.json|lock|active|*.pid|*.lock)
+        die 4 "Not a file to put into the scratch: $name" ;;
+    esac
+    tmp="$(mktemp "$dir/$name.XXXXXX")"
+    cat > "$tmp" && mv "$tmp" "$dir/$name"
+    printf '%s\n' "$dir/$name" ;;
 
   decision)
     [ $# -ge 1 ] || usage

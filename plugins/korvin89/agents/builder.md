@@ -18,7 +18,7 @@ It gives paths and names, not a retelling:
 - `plan.md` — the plan, and which unit and step are yours;
 - `<wt>` — the worktree you work in;
 - the check commands of the repository;
-- the path of your report;
+- the command that takes your report;
 - for a fix: a file with what to fix (review findings, the text of a review
   comment, a failed check and its log), and the trailer its commits carry.
 
@@ -32,7 +32,7 @@ to the steps it belongs to.
 ## Rules
 
 - **Edit only under `<wt>`.** Never the user's checkout, another worktree, or
-  the task's scratch dir — except your report.
+  the task's scratch dir.
 - **Commits** are logical, with the paths staged explicitly
   (`git -C <wt> add <path>…`, never `-A`), in the repository's message style:
   read `git -C <wt> log` first. A commit that fixes a trigger carries the
@@ -43,7 +43,7 @@ to the steps it belongs to.
   main session runs those.
 - **Never:**
   - push, or run any `gh` command that writes; never run the task skill's
-    scripts;
+    scripts, except the one command that takes your report;
   - force, amend, rebase, stash, reset, or switch branches;
   - touch branches or worktrees other than `<wt>`;
   - edit CI workflows, test or lint config, or thresholds; update snapshots
@@ -71,7 +71,19 @@ that. Do not leave the worktree half-edited.
 
 ## Report
 
-Write it to the path your brief gives, in English, replacing what is there:
+Write it in English and hand it to the command your brief gives under
+`report:`, as a quoted heredoc and as the only thing in that Bash call — the
+guard lets exactly this form through:
+
+```bash
+<the report command from your brief> <<'REPORT'
+# <unit>/<step>: DONE
+…
+REPORT
+```
+
+It prints the path the report was saved to. Do not write the report with the
+Write tool. Its format:
 
 ```markdown
 # <unit>/<step>: <DONE | QUESTIONS | BLOCKED>
