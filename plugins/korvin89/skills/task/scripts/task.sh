@@ -23,6 +23,9 @@
 #   task.sh step add <key> <unit> <step> [--stop]
 #                                add a step to a unit, in build order; --stop:
 #                                after it, show the result and wait for the user
+#   task.sh step drop <key> <unit> <step>
+#                                remove a step nobody has started (a changed
+#                                plan)
 #   task.sh step build <key> <unit> <step> [--agent <id>]
 #                                a builder starts or continues the step; <id> is
 #                                the sub-agent to continue. The first call
@@ -245,8 +248,8 @@ case "$cmd" in
     wt="$(task_get "$key" ".units[$u].worktree // empty")"
     if [ "$verb" != add ]; then
       [ -n "$s" ] || die 4 "No step $step in unit $unit; add it with task.sh step add."
-      [ -n "$wt" ] && [ -d "$wt" ] || die 7 "Unit $unit has no worktree yet: wt.sh create $key $unit."
       st="$(task_get "$key" ".units[$u].steps[$s].status")"
+      [ "$verb" = drop ] || { [ -n "$wt" ] && [ -d "$wt" ]; } || die 7 "Unit $unit has no worktree yet: wt.sh create $key $unit."
     fi
     clean() { [ -z "$(git -C "$wt" status --porcelain)" ] || die 7 "$wt has uncommitted changes: the builder commits its work first."; }
     write_diff() {
@@ -264,6 +267,9 @@ case "$cmd" in
         task_set "$key" ".units[$u].steps = ((.units[$u].steps // []) + [{slug: \$s, stop: (\$stop == \"true\"), status: \"planned\",
                           base: null, from: null, head: null, rounds: 0, builder: null, released: null}])" \
           --arg s "$step" --arg stop "$stop" ;;
+      drop)
+        [ "$st" = planned ] || die 7 "Step $step is $st: only a step nobody has started is dropped."
+        task_set "$key" ".units[$u].steps |= map(select(.slug != \$s))" --arg s "$step" ;;
       build)
         agent=""
         case "${1:-}" in --agent) agent="${2:-}"; [ -n "$agent" ] || usage ;; "") ;; *) usage ;; esac
