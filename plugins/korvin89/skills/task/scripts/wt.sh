@@ -14,9 +14,12 @@
 #                                 a local branch of that name may be someone
 #                                 else's — or when its branch is checked out
 #                                 elsewhere, e.g. in the user's checkout
-#   wt.sh bootstrap <worktree>    install dependencies from the lockfile; print
-#                                 "env-candidate <path>" for untracked env files
-#                                 of the main checkout the worktree may need
+#   wt.sh bootstrap <worktree>    install dependencies from the lockfile; run
+#                                 the "Worktree setup:" command of the base
+#                                 branch's AGENTS.md, if any (see excl.sh);
+#                                 print "env-candidate <path>" for untracked
+#                                 env files of the main checkout the worktree
+#                                 may need
 #   wt.sh copy-env <worktree> <path>…
 #                                 copy those files (paths relative to the repo)
 #   wt.sh finish <worktree>       only when the unit's PR is merged, the worktree
@@ -114,6 +117,11 @@ case "$cmd" in
     elif [ -f "$wt/package-lock.json" ];  then (cd "$wt" && npm ci)
     elif [ -f "$wt/yarn.lock" ];          then (cd "$wt" && yarn install --frozen-lockfile)
     elif [ -f "$wt/bun.lockb" ];          then (cd "$wt" && bun install --frozen-lockfile)
+    fi
+    setup="$(bash "$(dirname "$0")/excl.sh" list "$wt" | jq -r '.setup // empty')"
+    if [ -n "$setup" ]; then
+      printf 'setup: %s\n' "$setup"
+      (cd "$wt" && bash -c "$setup") || die 1 "Worktree setup failed: $setup"
     fi
     main="$(task_main)"
     git -C "$main" ls-files --others --ignored --exclude-standard -- ':(glob).env*' ':(glob)**/.env*' 2>/dev/null \

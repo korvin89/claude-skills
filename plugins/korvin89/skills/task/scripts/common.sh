@@ -2,10 +2,21 @@
 # `set -euo pipefail`; it sources the plugin's lib/gh.sh as well.
 #
 # A task keeps its state in <git-common-dir>/code-review/task-<key>/:
-#   task.json    the task: source, repository, base branch, check commands and
-#                its units (one per PR: slug, branch, worktree, PR URL, …)
-#   brief.md     the task text as given or read from its source
-#   ledger.json  handled and parked events, comment ids already seen
+#   task.json    the task: source, repository, base branch, size, plan
+#                approval, check commands and its units (one per PR: slug,
+#                branch, worktree, PR URL, …), each with its steps (slug, stop,
+#                status, the commits it spans, review rounds, builder id)
+#   brief.md     the task text as given or read from its source, the user's
+#                decisions, what was chosen without them, verified facts
+#   plan.md      the plan: size, units, steps
+#   ledger.json  handled and parked events, comment ids already seen, results
+#                of exclusive checks
+#   report-<unit>-<step>.md, report-<unit>-fix-<n>.md
+#                a builder's report on a step, or on a fix outside the steps
+#   review-<unit>-<step>.diff
+#                the diff of a step's current pass (task.sh step diff)
+#   excl-<unit>-<check>.log, checks.log
+#                output of an exclusive check (excl.sh), of push.sh's checks
 #   lock         "<session id> <claude pid> <epoch>" of the session driving it
 #   watch-task.pid
 # Worktrees live next to the repository, outside it:

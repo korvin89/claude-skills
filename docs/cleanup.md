@@ -11,7 +11,7 @@ the review you name:
 ```text
 /korvin89:cleanup 1234     # the scratch of PR #1234 (also #1234, pr-1234 or the PR URL)
 /korvin89:cleanup local    # the scratch of a review without a PR, in this checkout
-/korvin89:cleanup task-<key>   # an abandoned task: its worktrees, and its branches when pushed
+/korvin89:cleanup task-<key>   # an abandoned task or design: its working files, its worktrees, and its branches when pushed
 /korvin89:cleanup          # lists what exists; removes nothing
 ```
 
