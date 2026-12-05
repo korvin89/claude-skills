@@ -51,8 +51,10 @@
 # resource is never freed by the script: that takes the user's word.
 #
 # Exit codes: 0 ok, the check passed · 4 bad usage, or no such check · 7 not a
-#             task worktree, or uncommitted changes · 10 the check failed (its
-#             output tail is printed) · 12 busy: the precondition failed, or
+#             task worktree, uncommitted changes, or run from a builder
+#             session of the task (common.sh, task_builder_refuse) · 10 the
+#             check failed (its output tail is printed) · 12 busy: the
+#             precondition failed, or
 #             another exclusive check is running · 13 it spends money and the
 #             user is away
 

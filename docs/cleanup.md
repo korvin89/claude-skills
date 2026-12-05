@@ -11,11 +11,12 @@ the review you name:
 ```text
 /korvin89:cleanup 1234     # the scratch of PR #1234 (also #1234, pr-1234 or the PR URL)
 /korvin89:cleanup local    # the scratch of a review without a PR, in this checkout
-/korvin89:cleanup task-<key>   # an abandoned task or design: its working files, its worktrees, and its branches when pushed
+/korvin89:cleanup task-<key>   # an abandoned task or design: its working files, worktrees and builder sessions, and its branches when pushed
 /korvin89:cleanup          # lists what exists; removes nothing
 ```
 
-Requires `gh` for a PR and `jq` for a task.
+Requires `gh` for a PR, and `jq` for a task — with the `claude` command to
+remove the task's builder sessions.
 
 Before removing anything it checks that the scratch belongs to that review and
 is not in use:
@@ -31,6 +32,18 @@ is not in use:
 When a check fails it shows why and asks; a "yes" holds only for exactly the
 warnings shown. Only git's records of worktrees inside that scratch are
 dropped; your own worktrees are never pruned.
+
+For a task, `task-<key>`, the checks also cover: the task is not active in a
+Claude session; its worktrees hold no uncommitted files and no commits that
+are not pushed; none of its builder sessions — the background sessions in
+`claude agents` that built its steps and fixes — is still working (on a
+"yes", the cleanup stops it), and they can be listed. Then it removes the
+builder sessions the task records, current and earlier (`claude stop`, then
+`claude rm`), before anything else: a session Claude Code keeps is named and
+stays in `claude agents`, and the cleanup goes on; without `claude` installed
+it says so and goes on. Then the task's worktrees, its local branches only
+when every commit on them is pushed (the others are kept and named), and its
+working files.
 
 [`code-review`](code-review.md) runs the same script when a PR run ends and
 keeps the scratch when a check fails. Nothing is ever removed without a review

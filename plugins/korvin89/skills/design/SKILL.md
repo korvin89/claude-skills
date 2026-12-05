@@ -15,9 +15,10 @@ allowed-tools: Read, Grep, Glob, Bash, Agent, AskUserQuestion, WebFetch, WebSear
 
 The user is the **author** of a task that is too big to plan in passing. You
 talk it through with them and end with a plan they approve; `/korvin89:task
-<key>` then builds it. You write no code and change nothing in the
-repository: the only files you write are `brief.md` and `plan.md` in the
-task's scratch dir.
+<key>` then builds it, in this session or any other. You write no code and
+change nothing in the repository: the only files you write are in the task's
+scratch dir — `brief.md`, `plan.md`, the reports of the evaluators and of the
+plan critic, and lines of its journal.
 
 The task registry is the task skill's: run its script as
 `bash "${CLAUDE_PLUGIN_ROOT}/skills/task/scripts/task.sh" …`, with arguments
@@ -25,7 +26,7 @@ that start with `#` in single quotes. Its header documents the subcommands;
 read it before first use. `<key>` is the task key and `<scratch>` the task
 dir `task.sh init` prints; both skills share it.
 
-Your two files reach the scratch through `task.sh put`, as a quoted heredoc —
+Your files reach the scratch through `task.sh put`, as a quoted heredoc —
 the Write tool asks the user about every file under `.git`:
 
 ```bash
@@ -33,6 +34,23 @@ bash "${CLAUDE_PLUGIN_ROOT}/skills/task/scripts/task.sh" put <key> plan.md <<'TE
 …
 TEXT
 ```
+
+**Journal.** At every hand-off, once the task is registered, add one line
+in English to `<scratch>/journal.md` with `task.sh log`, the line given the
+same way (it takes no lock):
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/skills/task/scripts/task.sh" log <key> <<'TEXT'
+design: evaluators behaviour and structure started
+TEXT
+```
+
+The hand-offs: the task registered; the evaluators started, and each report
+in; the facts verified; questions put to the user, and answered; the brief and
+the plan put; each plan critic round, with its number of findings; the plan
+shown for approval; approved; the task freed for the build. The user can
+follow them with `tail -f <scratch>/journal.md`, and the task skill's
+«статус» shows the latest.
 
 Working language is Russian: everything you say to the user. `brief.md`,
 `plan.md` and briefs for sub-agents are in English, with the user's own words
@@ -70,8 +88,11 @@ design (or what the new task is), and stop.
 Otherwise run `task.sh resolve '<input>'` and branch on `kind`:
 - **`task`** — a key already tracked. Read `<scratch>/brief.md`, and
   `plan.md` when it exists. Already approved (`task.sh show <key>` has
-  `approved`) → say that `/korvin89:task <key>` builds it, and stop, unless
-  the user wants the plan changed. Otherwise continue from what is there.
+  `approved`) → say that `/korvin89:task <key>` builds it, in this session
+  or any other, and stop, unless the user wants the plan changed. Otherwise
+  continue from what is there: read the evaluators' and the plan critic's
+  reports already in `<scratch>` (`eval-<side>.md`, `plan-critic-r<round>.md`)
+  instead of spawning them again.
 - **`pr`** — not for design: an open PR is followed with `/korvin89:task`.
 - **`issue`, `tracker`, `text`**:
   - When `candidates` is not empty, tell the user: work on this task may
@@ -111,6 +132,11 @@ handed your view returns it. Ask each, in this order:
 1. its own assessment of the area as it stands and of what the task needs;
 2. then the user's intentions, tested for strength: what holds, what form
    would be better, what it breaks.
+
+Put each report into the scratch as it came back, with `task.sh put <key>
+eval-<side>.md` — `<side>` the side's name in one lower-case word, such as
+`behaviour` or `structure` — so that a later session reads it instead of
+asking again. An evaluator only reads: the report is yours to put.
 
 Their reports are testimony. Check a claim that the plan will stand on
 against the code before you repeat it.
@@ -215,7 +241,9 @@ them with `task.sh checks <key> '<cmd>'…`.
    gives the paths of `brief.md` and `plan.md` and the repository to read.
    Ask it for gaps against the task and the decisions, wrong order, risky
    scope, missing tests, and steps a builder could not build from the files
-   alone. Revise the files; at most 2 rounds.
+   alone. Put its report as it came back, `task.sh put <key>
+   plan-critic-r<round>.md` (`<round>` 1 or 2). Revise the files; at most 2
+   rounds.
 2. **Approval.** Show in Russian the plan, its size, and the stops — which
    steps the build will wait at, and what the user will be shown there. Ask
    with `AskUserQuestion`: «Утвердить план?» — `Утвердить` / `Поправить` (with
@@ -226,11 +254,19 @@ them with `task.sh checks <key> '<cmd>'…`.
    - `task.sh step add <key> <unit> <step> [--stop]` for each of its steps,
      in build order;
    - `task.sh approve <key>`.
-4. Tell the user that `/korvin89:task <key>` builds the plan from its first
-   step. Stop here: this skill starts no build.
+4. **Free the task**: `task.sh unlock <key>`. Until then this session holds
+   the task's lock, and any other session's task scripts get exit 9; after
+   it, the build may run anywhere.
+5. Tell the user that `/korvin89:task <key>` builds the plan from its first
+   step, in this session or in any other. Stop here: this skill starts no
+   build.
 
-A plan changed after its approval is shown and approved again; then bring the
-registry in line and `task.sh approve` again:
+A plan changed after its approval: first run `task.sh unlock <key>`. Exit 9
+means a build holds the task in another live session — put nothing, not even
+`plan.md`: the plan is changed there (the task skill does it at a stop), or
+here once that session is closed. Otherwise put the changed plan, show it and
+have it approved again; then bring the registry in line, `task.sh approve`
+again and `task.sh unlock <key>` again. The registry changes:
 - a new step is added at the end of its unit: to put one earlier, `task.sh
   step drop` the steps not yet started that follow it and add them again in
   order;

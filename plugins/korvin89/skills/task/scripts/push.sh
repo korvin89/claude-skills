@@ -18,9 +18,10 @@
 # Usage: push.sh <worktree>
 #
 # Exit codes: 0 pushed (or nothing to push) · 1 git error · 4 bad usage or no
-#             checks recorded (task.sh checks) · 7 not a task worktree, or
-#             uncommitted changes · 9 the task is driven by another session
-#             · 10 a check failed (its output tail is printed) · 11 the remote
+#             checks recorded (task.sh checks) · 7 not a task worktree,
+#             uncommitted changes, or a builder session of the task
+#             (common.sh, task_builder_refuse) · 9 the task is driven by
+#             another session · 10 a check failed (its output tail is printed) · 11 the remote
 #             branch moved and merging it conflicts ("CONFLICT <path>" lines;
 #             the merge is in progress) · 12 the push was rejected; run again
 #             · 13 a step is not attested, or its stop not released

@@ -31,7 +31,9 @@
 #
 # Exit codes: 0 ok · 1 git/GitHub error · 2 not a git repo · 4 bad usage
 #             · 7 refused (not the viewer's PR, not merged, unpushed or
-#               uncommitted work) · 9 the task is driven by another session
+#               uncommitted work, or create / adopt / finish from a builder
+#               session of the task: common.sh, task_builder_refuse) · 9 the
+#             task is driven by another session
 
 set -euo pipefail
 . "$(dirname "$0")/common.sh"

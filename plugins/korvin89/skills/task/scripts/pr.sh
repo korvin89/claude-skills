@@ -18,9 +18,10 @@
 #   pr.sh steps <worktree>                the block's manual steps as JSON:
 #                                         [{text, done}] from "- [ ] Manual step: …"
 #
-# Exit codes: 0 ok · 1 GitHub error · 4 bad usage · 7 not a task worktree, or
-#             the unit already has / has no PR · 9 the task is driven by
-#             another session
+# Exit codes: 0 ok · 1 GitHub error · 4 bad usage · 7 not a task worktree,
+#             the unit already has / has no PR, or create / block from a
+#             builder session of the task (common.sh, task_builder_refuse)
+#             · 9 the task is driven by another session
 
 set -euo pipefail
 . "$(dirname "$0")/common.sh"

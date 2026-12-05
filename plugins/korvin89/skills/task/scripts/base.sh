@@ -13,9 +13,10 @@
 #   base.sh abort <worktree>      abandon the merge
 #
 # Exit codes: 0 merged or already up to date · 1 git error · 4 bad usage
-#             · 7 not a task worktree, uncommitted changes, or unmerged paths
-#             remain · 9 the task is driven by another session · 11 conflicts
-#             (merge in progress)
+#             · 7 not a task worktree, uncommitted changes, unmerged paths
+#             remain, or a builder session of the task (common.sh,
+#             task_builder_refuse) · 9 the task is driven by another session
+#             · 11 conflicts (merge in progress)
 
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
