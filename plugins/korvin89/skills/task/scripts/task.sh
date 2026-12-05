@@ -15,7 +15,11 @@
 #   task.sh checks <key> <command>…
 #                                the lint/test commands push.sh runs before a push
 #   task.sh unit <key> <slug> [--after <slug>]
-#                                add a plan unit (one PR); branch <key>-<slug>
+#                                add a plan unit (one PR); branch <key>-<slug>.
+#                                A slug is refused when it starts with another
+#                                unit's slug and a dash, or another's starts
+#                                with it and a dash: report-<a>-<b-c>.md would
+#                                be report-<a-b>-<c>.md
 #   task.sh unit <key> <slug> --drop
 #                                remove a unit nobody has started (a changed
 #                                plan): no worktree, no PR, no unit after it
@@ -25,9 +29,18 @@
 #                                size, a unit, and a step in every unit that
 #                                is still to be built (one that is done or has
 #                                a PR needs none)
+#   task.sh unlock <key>         this session stops driving the task: drop its
+#                                lock when this session or this Claude process
+#                                holds it, or the holder's process is dead
+#                                (nothing to do without a lock); exit 9 when
+#                                another live session holds it. Any session
+#                                can take the task up after it
 #   task.sh step add <key> <unit> <step> [--stop]
 #                                add a step to a unit, in build order; --stop:
-#                                after it, show the result and wait for the user
+#                                after it, show the result and wait for the user.
+#                                A slug starting with fix- is refused: it would
+#                                share its report name with a fix
+#                                (report-<unit>-fix-<n>.md)
 #   task.sh step drop <key> <unit> <step>
 #                                remove a step nobody has started (a changed
 #                                plan)
@@ -35,12 +48,21 @@
 #                                a builder starts or continues the step. The
 #                                first call records where the step begins
 #                                (`base`: for a unit's first step the merge base
-#                                with origin/<base>, else HEAD). On an attested
-#                                step it reopens it: rework starts at HEAD with
-#                                a fresh count of review rounds
-#   task.sh step agent <key> <unit> <step> <id>
-#                                record the builder sub-agent to continue for
-#                                this step; changes nothing else
+#                                with origin/<base>, else HEAD) and sets `pass`
+#                                to 1. On an attested step it reopens it:
+#                                rework starts at HEAD as the next pass, with a
+#                                fresh count of review rounds. Exit 7 while
+#                                another step of the unit is built or reviewed,
+#                                or a fix of the unit is `building`: a unit
+#                                works on one step or fix at a time, so two
+#                                builders never write in its worktree
+#   task.sh step agent <key> <unit> <step> <session-id> <short-id>
+#                                record the builder session of this step
+#                                (`session`, `short`): the one to continue, and
+#                                the one the guard lets write while the step is
+#                                `building`. An earlier session moves to
+#                                `sessions`; changes nothing else. peer.sh
+#                                spawn and resume run it
 #   task.sh step diff <key> <unit> <step>
 #                                write what the builder committed in this pass
 #                                (`from`..HEAD; a base merge inside it shows too)
@@ -57,9 +79,25 @@
 #                                out to need none
 #   task.sh step release <key> <unit> <step>
 #                                the user saw a --stop step and let work go on
+#   task.sh fix start <key> <unit> <n>
+#                                a fix outside the steps (a review comment, a
+#                                failed check; <n> is its id, [A-Za-z0-9._-]+)
+#                                is built on the unit: create its record, or
+#                                reopen it, with status `building`. Needs the
+#                                unit's worktree; works on a unit with no steps
+#                                (an adopted PR). Exit 7 while a step of the
+#                                unit is `building` or in `review`, or another
+#                                of its fixes is `building`
+#   task.sh fix agent <key> <unit> <n> <session-id> <short-id>
+#                                record the builder session of the fix, as
+#                                step agent does for a step
+#   task.sh fix done <key> <unit> <n>
+#                                the fix is pushed: status `done`; its builder
+#                                writes nothing more
 #   task.sh steps <key>          JSON, one entry per unit with its steps (plus
 #                                commits in the current pass, and whether the
-#                                builder's report exists) and `next`:
+#                                builder's report exists), its fixes (plus
+#                                whether their report exists) and `next`:
 #                                "wait <unit>" (its parent has not merged),
 #                                "create" (no worktree yet), "build <step>",
 #                                "review <step>" (critics or attestation),
@@ -69,10 +107,17 @@
 #                                "done". Resume reads it
 #   task.sh put <key> <name>     write stdin to <scratch>/<name> and print the
 #                                path: how the plan, findings for a builder, a
-#                                PR block or a builder's report reach the
-#                                scratch (the guard lets a quoted heredoc into
-#                                this command through unread). Not the
-#                                registry's own files
+#                                PR block, a builder's report and the critics'
+#                                and evaluators' reports reach the scratch (the
+#                                guard lets a quoted heredoc into this command
+#                                through unread). Not the registry's own files,
+#                                nor journal.md
+#   task.sh log <key>            append one line, read on stdin, to
+#                                <scratch>/journal.md as "<UTC time> <text>":
+#                                a hand-off. More than one non-empty line is
+#                                refused. Takes no lock: any session may write
+#                                it (the guard lets a quoted heredoc into this
+#                                command through unread, for the main session)
 #   task.sh decision <key> [--chosen] [<file>]
 #                                append a dated entry (the file, or stdin) to
 #                                brief.md under "## Decisions — the user's", or
@@ -93,17 +138,31 @@
 # on exact tokens: the branch is the key or starts with "<key>-"; a body links
 # the issue as "#N" or by URL, or names the tracker key as a word.
 #
+# A builder session (CLAUDE_CODE_AGENT korvin89:builder) recorded on a step or
+# fix of the task gets exit 7 from every subcommand that writes, but put of its
+# own report (common.sh, task_builder_refuse).
+#
 # Exit codes: 0 ok · 2 not a git repo · 3 gh missing · 4 bad usage · 6 jq missing
-#             · 7 a step command refused (the message says why) · 8 no review
-#             round left · 9 the task is driven by another session
+#             · 7 a step command refused, or a builder session writing (the
+#             message says why) · 8 no review round left · 9 the task is driven
+#             by another session
 
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
 
-usage() { die 4 "Usage: task.sh resolve|init|list|show|checks|unit|size|approve|step|steps|put|decision|park|unpark|seen|activate|deactivate … (see the header)"; }
+usage() { die 4 "Usage: task.sh resolve|init|list|show|checks|unit|size|approve|unlock|step|fix|steps|put|log|decision|park|unpark|seen|activate|deactivate … (see the header)"; }
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die 2 "Not inside a git repository."
 [ $# -ge 1 ] || usage
 cmd="$1"; shift
+
+# A builder session recorded in the task writes nothing of it but its own
+# report (common.sh, task_builder_refuse); the subcommands that only read pass.
+case "$cmd" in
+  resolve|list|show|steps) ;;
+  put)      task_builder_refuse "${1:-}" "${2:-}" ;;
+  step|fix) task_builder_refuse "${2:-}" ;;
+  *)        task_builder_refuse "${1:-}" ;;
+esac
 
 # repo_of_cwd — "<host> <owner> <repo>" of the current repository.
 repo_of_cwd() {
@@ -123,6 +182,19 @@ candidates() {
       | jq -R -c --arg k "$key" '(. | ascii_downcase) as $b
           | select($b == $k or ($b | startswith($k + "-"))) | {kind: "branch", branch: .}' || true
   } | jq -s -c 'unique_by(.url // .branch)'
+}
+
+# A builder session recorded on a step or a fix: the current one, the earlier
+# ones kept for removal (peer sessions are removed after the unit's push).
+SESSION_JQ='def record($i; $sh):
+  (if .session != null and .session != $i then .sessions = ((.sessions // []) + [{session, short}]) else . end)
+  | .session = $i | .short = $sh;'
+
+# session_ids <session-id> <short-id> — exit 4 unless both look like ids.
+session_ids() {
+  [ $# -eq 2 ] || usage
+  case "$1" in ""|*[!A-Za-z0-9._-]*) die 4 "Not a session id: $1" ;; esac
+  case "$2" in ""|*[!A-Za-z0-9._-]*) die 4 "Not a short session id: $2" ;; esac
 }
 
 case "$cmd" in
@@ -237,6 +309,10 @@ case "$cmd" in
     fi
     jq -e --arg s "$slug" 'any(.units[]; .slug == $s) | not' "$(task_dir "$key")/task.json" >/dev/null \
       || die 4 "Unit $slug already exists in $key."
+    # report-<a>-<b-c>.md is report-<a-b>-<c>.md: no slug is another's plus "-…".
+    clash="$(jq -r --arg s "$slug" 'first(.units[].slug | select(. as $u | ($u | startswith($s + "-")) or ($s | startswith($u + "-")))) // empty' \
+               "$(task_dir "$key")/task.json")"
+    [ -z "$clash" ] || die 4 "Unit $slug clashes with unit $clash: one slug followed by a dash starts the other, so their report names (report-<unit>-<step>.md) could collide. Pick another slug."
     task_set "$key" '.units += [{slug: $s, branch: ($k + "-" + $s), after: (if $a == "" then null else $a end),
                                  worktree: null, pr: null, remote: "origin", detached: false, status: "planned"}]' \
       --arg s "$slug" --arg k "$key" --arg a "$after"
@@ -257,6 +333,12 @@ case "$cmd" in
     task_lock "$key"
     task_set "$key" '.approved = $d' --arg d "$(date +%Y-%m-%d)"
     printf 'plan of %s approved\n' "$key" ;;
+
+  unlock)
+    [ $# -eq 1 ] || usage
+    [ -f "$(task_dir "$1")/task.json" ] || die 4 "No task $1 in this repository."
+    task_unlock "$1"
+    printf 'task %s is not held by this session: any session can drive it\n' "$1" ;;
 
   step)
     [ $# -ge 4 ] || usage
@@ -285,21 +367,25 @@ case "$cmd" in
       add)
         stop=false
         case "${1:-}" in --stop) stop=true ;; "") ;; *) usage ;; esac
+        case "$step" in fix-*) die 4 "A step slug does not start with fix-: report-$unit-fix-<n>.md and $unit/fix-<n> name a fix outside the steps." ;; esac
         [ -z "$s" ] || die 4 "Step $step already exists in unit $unit."
         task_set "$key" ".units[$u].steps = ((.units[$u].steps // []) + [{slug: \$s, stop: (\$stop == \"true\"), status: \"planned\",
-                          base: null, from: null, head: null, rounds: 0, builder: null, released: null}])" \
+                          base: null, from: null, head: null, pass: 0, rounds: 0, session: null, short: null, sessions: [],
+                          released: null}])" \
           --arg s "$step" --arg stop "$stop" ;;
       drop)
         [ "$st" = planned ] || die 7 "Step $step is $st: only a step nobody has started is dropped."
         task_set "$key" ".units[$u].steps |= map(select(.slug != \$s))" --arg s "$step" ;;
       agent)
-        [ $# -eq 1 ] && [ -n "$1" ] || usage
-        task_set "$key" ".units[$u].steps[$s].builder = \$a" --arg a "$1" ;;
+        session_ids "$@"
+        task_set "$key" "$SESSION_JQ .units[$u].steps[$s] |= record(\$i; \$sh)" --arg i "$1" --arg sh "$2" ;;
       build)
         [ $# -eq 0 ] || usage
         jq -e '.approved != null' "$file" >/dev/null || die 7 "The plan of $key is not approved; no code before that (task.sh approve)."
         jq -e --arg s "$step" ".units[$u].steps | all(.[]; .slug == \$s or .status == \"planned\" or .status == \"done\")" "$file" >/dev/null \
           || die 7 "Another step of $unit is being built or reviewed; a unit works one step at a time."
+        jq -e ".units[$u] | all((.fixes // [])[]; .status != \"building\")" "$file" >/dev/null \
+          || die 7 "A fix of $unit is being built (task.sh fix start); a unit works on one step or fix at a time, so two builders never write in its worktree. Finish the fix first (task.sh fix done)."
         jq -e ".units[$u].steps[:$s] | all(.[]; .status == \"done\" and ((.stop | not) or .released != null))" "$file" >/dev/null \
           || die 7 "A step before $step is not attested, or its stop is not released by the user."
         head="$(git -C "$wt" rev-parse HEAD)"
@@ -309,9 +395,10 @@ case "$cmd" in
             if [ "$s" = 0 ]; then
               start="$(git -C "$wt" merge-base HEAD "origin/$(task_get "$key" .base)" 2>/dev/null || printf '%s' "$head")"
             fi
-            task_set "$key" ".units[$u].steps[$s] |= (.base = \$b | .from = \$b)" --arg b "$start" ;;
+            task_set "$key" ".units[$u].steps[$s] |= (.base = \$b | .from = \$b | .pass = 1)" --arg b "$start" ;;
           done)
-            task_set "$key" ".units[$u].steps[$s] |= (.from = \$h | .rounds = 0)" --arg h "$head" ;;
+            # A done step was built at least once, even one recorded without a pass.
+            task_set "$key" ".units[$u].steps[$s] |= (.from = \$h | .pass = ((.pass // 1) + 1) | .rounds = 0)" --arg h "$head" ;;
         esac
         task_set "$key" ".units[$u].steps[$s].status = \"building\"" ;;
       diff)
@@ -339,13 +426,50 @@ case "$cmd" in
       *) usage ;;
     esac ;;
 
+  fix)
+    [ $# -ge 4 ] || usage
+    verb="$1"; key="$2"; unit="$3"; n="$4"; shift 4
+    case "$verb" in start|agent|done) ;; *) usage ;; esac
+    case "$unit" in ""|*[!a-z0-9-]*) die 4 "A unit slug is lower-case letters, digits and dashes: $unit" ;; esac
+    case "$n" in ""|*[!A-Za-z0-9._-]*) die 4 "A fix id is letters, digits, dots, underscores and dashes: $n" ;; esac
+    file="$(task_dir "$key")/task.json"
+    [ -f "$file" ] || die 4 "No task $key in this repository."
+    u="$(task_get "$key" "[.units[].slug] | index(\"$unit\") // empty")"
+    [ -n "$u" ] || die 4 "No unit $unit in task $key."
+    known="$(jq -r --arg n "$n" "any((.units[$u].fixes // [])[]; .id == \$n)" "$file")"
+    case "$verb" in start) ;; *) [ "$known" = true ] || die 4 "No fix $n in unit $unit; start it with task.sh fix start." ;; esac
+    task_lock "$key"
+    case "$verb" in
+      start)
+        [ $# -eq 0 ] || usage
+        wt="$(task_get "$key" ".units[$u].worktree // empty")"
+        { [ -n "$wt" ] && [ -d "$wt" ]; } || die 7 "Unit $unit has no worktree yet: wt.sh create or wt.sh adopt."
+        busy="$(jq -r --arg n "$n" ".units[$u] | [((.steps // [])[] | select(.status == \"building\" or .status == \"review\") | \"step \\(.slug) (\\(.status))\"),
+                                                  ((.fixes // [])[] | select(.status == \"building\" and .id != \$n) | \"fix \\(.id)\")] | join(\", \")" "$file")"
+        [ -z "$busy" ] || die 7 "Unit $unit is busy with $busy; a unit works on one step or fix at a time, so two builders never write in its worktree. Attest the step, or finish the fix (task.sh fix done), first."
+        task_set "$key" ".units[$u].fixes = ((.units[$u].fixes // []) as \$f
+          | if any(\$f[]; .id == \$n) then \$f | map(if .id == \$n then .status = \"building\" else . end)
+            else \$f + [{id: \$n, status: \"building\", session: null, short: null, sessions: []}] end)" --arg n "$n" ;;
+      agent)
+        session_ids "$@"
+        task_set "$key" "$SESSION_JQ .units[$u].fixes |= map(if .id == \$n then record(\$i; \$sh) else . end)" \
+          --arg n "$n" --arg i "$1" --arg sh "$2" ;;
+      done)
+        [ $# -eq 0 ] || usage
+        task_set "$key" ".units[$u].fixes |= map(if .id == \$n then .status = \"done\" else . end)" --arg n "$n" ;;
+    esac ;;
+
   steps)
     [ $# -eq 1 ] || usage
     key="$1"; dir="$(task_dir "$key")"
     [ -f "$dir/task.json" ] || die 4 "No task $key in this repository."
-    # What only git and the scratch know: commits of the current pass, the report.
-    # Joined with a unit separator: tabs would fold an empty field away.
-    extra="$(task_get "$key" '.units[] | . as $u | (.steps // [])[] | [$u.slug, .slug, ($u.worktree // ""), (.from // "")] | join("\u001f")' \
+    # What only git and the scratch know: commits of the current pass, the report
+    # (of a step, or of a fix as fix-<n>). Joined with a unit separator: tabs
+    # would fold an empty field away.
+    extra="$(task_get "$key" '.units[] | . as $u
+               | ((.steps // [])[] | [$u.slug, .slug, ($u.worktree // ""), (.from // "")]),
+                 ((.fixes // [])[] | [$u.slug, "fix-\(.id)", "", ""])
+               | join("\u001f")' \
       | while IFS=$'\037' read -r unit step wt from; do
           n=null
           if [ -n "$wt" ] && [ -n "$from" ] && [ -d "$wt" ]; then n="$(git -C "$wt" rev-list --count "$from..HEAD" 2>/dev/null || echo null)"; fi
@@ -367,7 +491,13 @@ case "$cmd" in
       .units as $units
       | {key, size: (.size // null), approved: (.approved // null),
          units: [.units[] | . as $u
-                 | .steps = [(.steps // [])[] | . + ($x["\($u.slug)/\(.slug)"] // {})]
+                 | .steps = [(.steps // [])[] | . + ($x["\($u.slug)/\(.slug)"] // {})
+                             # A step recorded without a pass: 1 once started, else 0.
+                             | .pass = (.pass // (if .from != null then 1 else 0 end))
+                             # Recorded by 0.8.0: a sub-agent id, no session.
+                             | del(.builder) | .session = (.session // null) | .short = (.short // null)
+                             | .sessions = (.sessions // [])]
+                 | .fixes = [(.fixes // [])[] | . + {report: ($x["\($u.slug)/fix-\(.id)"].report // false)}]
                  | .next = ($u | nxt($units))]}' "$dir/task.json" ;;
 
   put)
@@ -375,12 +505,21 @@ case "$cmd" in
     dir="$(task_dir "$1")"; name="$2"
     [ -f "$dir/task.json" ] || die 4 "No task $1 in this repository."
     case "$name" in
-      ""|.*|*[!A-Za-z0-9._-]*|task.json|ledger.json|lock|active|*.pid|*.lock)
+      ""|.*|*[!A-Za-z0-9._-]*|task.json|ledger.json|journal.md|lock|active|*.pid|*.lock)
         die 4 "Not a file to put into the scratch: $name" ;;
     esac
     tmp="$(mktemp "$dir/$name.XXXXXX")"
     cat > "$tmp" && mv "$tmp" "$dir/$name"
     printf '%s\n' "$dir/$name" ;;
+
+  log)
+    [ $# -eq 1 ] || usage
+    dir="$(task_dir "$1")"
+    [ -f "$dir/task.json" ] || die 4 "No task $1 in this repository."
+    text="$(grep -v '^[[:space:]]*$' || true)"
+    [ -n "$text" ] || die 4 "Nothing to log: give one line on stdin."
+    case "$text" in *$'\n'*) die 4 "A journal entry is one line; got more." ;; esac
+    printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$text" >> "$dir/journal.md" ;;
 
   decision)
     [ $# -ge 1 ] || usage

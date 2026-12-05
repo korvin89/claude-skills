@@ -4,12 +4,20 @@
 #
 # Usage:
 #   follow.sh status <key>    JSON: the task's size and approval, and one entry
-#                             per unit: slug, branch, worktree, its steps and
-#                             `next` (task.sh steps), exclusive checks
+#                             per unit: slug, branch, worktree, its steps, its
+#                             fixes and `next` (task.sh steps), exclusive checks
 #                             (excl.sh due), PR, CI (ci.sh state), discussion
 #                             (threads.sh scan), `manual` — the PR block's
-#                             manual steps; plus the parked events. The source
-#                             of truth after a context compaction
+#                             manual steps; plus the parked events and
+#                             `journal`, the last 20 lines of journal.md. Each
+#                             step and fix carries `builder`: its builder
+#                             session's entry of peer.sh state — name, short
+#                             id, alive, state, status, waitingFor, report —
+#                             or null (no session recorded, or claude missing
+#                             or not answering). The source of truth after a
+#                             context compaction. It takes no lock: it
+#                             answers from any session, at any moment, while
+#                             another session drives the task
 #   follow.sh watch <key> [--interval S] [--max-interval S] [--quiet S]
 #                             watch every unit with an open PR and print one line:
 #     MERGED <pr>             merged       } announced once; that PR is not
@@ -33,8 +41,9 @@
 # the lift `user`: question:<unit>:<step>, stop:<unit>:<step>,
 # check:<unit>:<name>. Those wait in `parked` of the status and wake nothing.
 #
-# Exit codes: 0 ok · 1 GitHub error · 4 bad usage · 9 the task is driven by
-#             another session
+# Exit codes: 0 ok · 1 GitHub error · 4 bad usage · 7 watch from a builder
+#             session of the task (common.sh, task_builder_refuse) · 9 the
+#             task is driven by another session
 
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
@@ -113,6 +122,8 @@ case "$cmd" in
   status)
     [ $# -eq 0 ] || usage
     units="[]"
+    builders="$(bash "$HERE/peer.sh" state "$KEY" 2>/dev/null)" || builders=null
+    jq -e 'type == "array"' <<<"$builders" >/dev/null 2>&1 || builders=null
     while IFS= read -r u; do
       wt="$(jq -r '.worktree // empty' <<<"$u")"; pr="$(jq -r '.pr // empty' <<<"$u")"
       if [ -n "$wt" ] && [ -n "$pr" ]; then
@@ -124,12 +135,18 @@ case "$cmd" in
       fi
       ex=null
       if [ -n "$wt" ] && [ -d "$wt" ]; then ex="$(bash "$HERE/excl.sh" due "$wt" 2>/dev/null || echo null)"; fi
-      units="$(jq -c --argjson u "$u" --argjson ci "$ci" --argjson th "$th" --argjson st "$st" --argjson ex "$ex" \
-        '. + [$u + {exclusive: $ex, ci: $ci, discussion: $th, manual: $st}]' <<<"$units")"
+      units="$(jq -c --argjson u "$u" --argjson ci "$ci" --argjson th "$th" --argjson st "$st" --argjson ex "$ex" --argjson b "$builders" \
+        'def builder($f; $n): if $b == null then null
+                               else first($b[] | select(.unit == $u.slug and .[$f] == $n)) // null end;
+         . + [$u + {steps: [$u.steps[] | . + {builder: builder("step"; .slug)}],
+                    fixes: [$u.fixes[] | . + {builder: builder("fix"; .id)}],
+                    exclusive: $ex, ci: $ci, discussion: $th, manual: $st}]' <<<"$units")"
     done < <(bash "$HERE/task.sh" steps "$KEY" | jq -c '.units[]')
+    journal="$(task_dir "$KEY")/journal.md"
     jq -n --argjson t "$(cat "$(task_dir "$KEY")/task.json")" --argjson units "$units" --argjson l "$(cat "$LEDGER")" \
+      --argjson j "$( { [ ! -f "$journal" ] || tail -n 20 "$journal"; } | jq -R -s -c 'split("\n") | map(select(. != ""))')" \
       '{key: $t.key, source: $t.source, base: $t.base, size: ($t.size // null), approved: ($t.approved // null),
-        checks: $t.checks, units: $units, parked: $l.parked}' ;;
+        checks: $t.checks, units: $units, parked: $l.parked, journal: $j}' ;;
 
   watch)
     WATCH_INTERVAL=20; WATCH_MAX_INTERVAL=300

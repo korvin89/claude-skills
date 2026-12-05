@@ -31,8 +31,12 @@
 # job waits for another (`needs:`), a check that has not shown up yet counts as
 # pending, not as passed.
 #
-# Exit codes: 0 ok · 1 GitHub error · 4 bad usage · 7 not a task worktree, or
-#             a rerun refused
+# A builder session recorded in the task (common.sh, task_builder_refuse) gets
+# exit 7 from rerun, and from state and log too: they record check names in the
+# ledger.
+#
+# Exit codes: 0 ok · 1 GitHub error · 4 bad usage · 7 not a task worktree, a
+#             rerun refused, or a builder session of the task
 
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
@@ -123,6 +127,7 @@ case "$cmd" in
 
   rerun)
     [ $# -eq 1 ] || usage
+    task_builder_refuse "$KEY"
     check_of "$1"; c="$C"
     [ "$(jq -r .kind <<<"$c")" = actions ] || die 7 "Only GitHub Actions checks can be rerun from here; ${1} is a $(jq -r .kind <<<"$c") check."
     run="$(jq -r .run <<<"$c")"

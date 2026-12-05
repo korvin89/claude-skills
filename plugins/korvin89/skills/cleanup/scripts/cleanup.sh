@@ -35,15 +35,23 @@
 #     cannot read it (e.g. the repository folder was moved);
 #   - the current directory is inside the scratch;
 #   - a watcher for it is still running;
-#   - for a task: it is active in a Claude session, or one of its worktrees
-#     holds uncommitted files or commits not pushed to its branch.
-# Removing a task also removes its worktrees, and its local branches only when
-# every commit on them is pushed; others are kept and named.
+#   - for a task: it is active in a Claude session; one of its worktrees
+#     holds uncommitted files or commits not pushed to its branch; one of its
+#     builder sessions is still working (alive, with state working or blocked,
+#     in peer.sh state), or they cannot be listed.
+# Removing a task first removes the builder sessions it records — the claude
+# --bg sessions of its steps and fixes, current and earlier — with the task
+# skill's `peer.sh rm <key> --all` (claude stop, then claude rm, a line per
+# session); a session claude keeps is printed as `not removed` and left, and
+# the cleanup goes on. With claude not installed it says so and goes on. Then
+# its worktrees, and its local branches only when every commit on them is
+# pushed; others are kept and named.
 # The warnings are always printed. With any warning, nothing is removed unless
 # --yes=<code> carries the code of exactly these warnings: otherwise the script
 # prints "CONFIRM <code>" with the warnings and exits 10. Only git's records of
-# worktrees inside this scratch are dropped; nothing outside
-# <git-common-dir>/code-review/<key>/ is removed.
+# worktrees inside this scratch are dropped; nothing else outside
+# <git-common-dir>/code-review/<key>/ is removed but a task's own worktrees,
+# pushed branches and builder sessions.
 #
 # Exit codes: 0 ok, also nothing to clean · 1 a worktree could not be removed
 #             · 2 not a git repo · 4 bad usage, or the scratch is another PR's (path)
@@ -59,6 +67,8 @@ git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die 2 "Not inside a git r
 common="$(CDPATH='' cd -P -- "$(git rev-parse --git-common-dir)" && pwd -P)"
 root="$common/code-review"
 top="$(git rev-parse --show-toplevel)"
+# The task skill's peer.sh: a task's builder sessions go with the task.
+PEER="$(CDPATH='' cd -P -- "$(dirname "$0")/../../task/scripts" 2>/dev/null && pwd)/peer.sh"
 
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 size()  { du -sh "$1" 2>/dev/null | awk '{ print $1 }'; }
@@ -164,7 +174,19 @@ warnings() {
                || git -C "$wt" rev-list --count "origin/$(jq -r .base "$dir/task.json")..HEAD" 2>/dev/null || echo '?')"
           [ "$n" = 0 ] || echo "the worktree $wt has $n commit(s) not pushed to $remote/$branch"
         fi
-      done < <(task_units "$dir") ;;
+      done < <(task_units "$dir")
+      # Builder sessions mid-turn, with a process: working, or blocked on
+      # something only the user can answer. Without claude, remove() says so.
+      if builders "$dir" && command -v claude >/dev/null 2>&1; then
+        why="$(mktemp)"
+        if out="$(bash "$PEER" state "${k#task-}" 2>"$why")"; then
+          printf '%s\n' "$out" | jq -r '.[] | select(.alive and (.state == "working" or .state == "blocked"))
+            | "the builder session \(.name) (\(.short // .sessionId)) is still working; removing the task stops it"'
+        else
+          echo "the task's builder sessions cannot be listed ($(tail -n 1 "$why")), so whether one is still working cannot be checked"
+        fi
+        rm -f "$why"
+      fi ;;
     local-*)
       if [ ! -f "$dir/owner" ]; then
         echo "the scratch does not record which checkout it belongs to"
@@ -198,8 +220,27 @@ task_units() {
          | "\(.worktree)\t\(.branch)\t\(.remote)\t\((.created // false) and (.detached | not))"' "$1/task.json"
 }
 
-# remove <key> <dir> <confirmed> — remove the scratch's worktrees, git's records
-# of them, and the dir.
+# builders <dir> — true when a step or fix of the task records a builder
+# session, current or earlier.
+builders() {
+  [ -f "$1/task.json" ] && jq -e 'any(.units[]; any(((.steps // []) + (.fixes // []))[];
+      .session != null or ((.sessions // []) | length > 0)))' "$1/task.json" >/dev/null 2>&1
+}
+
+# remove_builders <key> <dir> — claude stop and rm the task's builder sessions
+# (peer.sh rm --all), printing a line per session; never stops the cleanup.
+remove_builders() {
+  builders "$2" || return 0
+  if ! command -v claude >/dev/null 2>&1; then
+    echo "claude is not installed here: the task's builder sessions were not removed"
+    return 0
+  fi
+  bash "$PEER" rm "${1#task-}" --all 2>&1 \
+    || echo "removing the task's builder sessions failed (above); the cleanup goes on"
+}
+
+# remove <key> <dir> <confirmed> — remove a task's builder sessions, the
+# scratch's worktrees, git's records of them, and the dir.
 remove() {
   local k="$1" dir="$2" confirmed="$3" s wt main rec
   case "$k" in pr-[0-9]*|local-[0-9]*|task-?*) ;; *) die 4 "Refusing to remove $dir: not a scratch dir." ;; esac
@@ -208,6 +249,8 @@ remove() {
   # Step out first, so nothing below runs from a folder about to vanish.
   main="$(git worktree list --porcelain | awk '/^worktree / { print substr($0, 10); exit }')"
   cd "${main:-$common}" 2>/dev/null || cd "$common"
+  # A task's builder sessions first: peer.sh reads them from the task's registry.
+  case "$k" in task-*) remove_builders "$k" "$dir" ;; esac
   while IFS= read -r wt; do
     [ -n "$wt" ] || continue
     if ! git worktree remove --force "$wt" 2>/dev/null; then

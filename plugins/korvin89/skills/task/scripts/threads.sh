@@ -36,8 +36,9 @@
 #                                  resolve a thread — only an allowlisted bot's,
 #                                  only once a commit addresses its root
 #
-# Exit codes: 0 ok · 1 GitHub error · 4 bad usage · 7 not a task worktree, or
-#             resolving refused
+# Exit codes: 0 ok · 1 GitHub error · 4 bad usage · 7 not a task worktree,
+#             resolving refused, or reply / resolve from a builder session of
+#             the task (common.sh, task_builder_refuse)
 
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
@@ -122,6 +123,7 @@ case "$cmd" in
 
   reply)
     [ $# -eq 1 ] || usage
+    task_builder_refuse "$KEY"
     thread="$1"; body="$(cat)"
     [ -n "${body//[[:space:]]/}" ] || die 4 "Empty reply body on stdin."
     case "$body" in "$AI_MARK"*) ;; *) body="$AI_MARK"$'\n\n'"$body" ;; esac
@@ -132,6 +134,7 @@ case "$cmd" in
 
   resolve)
     [ $# -eq 1 ] || usage
+    task_builder_refuse "$KEY"
     thread="$1"
     raw="$(gql "$PR_QUERY" "$(jq -n --arg o "$PR_OWNER" --arg r "$PR_REPO" --argjson n "$PR_NUM" '{o: $o, r: $r, n: $n}')")" || exit 1
     bots="$(task_get "$KEY" '.bots // ["copilot-pull-request-reviewer"]' | jq -c .)"
