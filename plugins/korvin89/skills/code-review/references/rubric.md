@@ -18,26 +18,28 @@ what such code usually does is a guess; a finding built on either leaves the
 author to disprove it. The citation is enough: quoting the line only makes the
 finding longer.
 
-Default to skepticism: a risk with no mechanism traced in code you read is not
-raised at all (*What not to raise*, 4); a traced mechanism you are still unsure
-of is a `question`.
-
 ## What not to raise
 
-Leave these out at every severity, `question` included, and do not mention
-them in passing either, not even to say they were left out: a note that
-something was skipped still sends the author to look at it.
+Leave these out at every severity, `question` included. Do not mention them
+anywhere in what you write either — before, between or after the findings —
+not even to say they were left out: such a note sends whoever reads the review
+to look at them.
 
-1. **Problems that existed before the change.** The change's problems sit in
-   the lines the diff adds or changes, or in behaviour the change newly makes
-   reachable (old code now given input it never got before). Anything else the
-   author did not write and need not fix here; raising it, even as an aside
+1. **Problems that existed before the change** — defects in code the change
+   neither touches (the lines the diff adds or changes) nor newly makes
+   reachable (old code now given input it never got before). The author did
+   not write them and need not fix them here; raising one, even as an aside
    that it lies outside the change, moves the review off the change and
-   dilutes what the change itself got wrong. There is no tag for it.
+   dilutes what the change itself got wrong. There is no tag for them. What
+   the change leaves undone is still its own: a stated intent not met
+   (pass 1), new behaviour with no test (pass 4).
 2. **What the repository's linters, type checkers and CI already check.** Their
    configuration and the CI workflows in the repository decide what that is:
-   look at them before raising something a tool could flag. The tool reports
-   it to the author on its own; a comment only repeats it.
+   look at them before raising something a tool could flag. What the tool's
+   own message would say is left out — the tool reports it to the author, and
+   a comment only repeats it. A wrong result the line produces is still raised
+   on its mechanism: a tool that flags the symptom does not report the
+   consequence.
 3. **Rules silenced in code.** A suppression comment (`noqa`, `eslint-disable`,
    `@ts-ignore`, …) is the author's decision about that rule at that line. What
    the rule would say is not raised; a defect on that line with a mechanism of
@@ -46,13 +48,18 @@ something was skipped still sends the author to look at it.
    mechanism is a concrete input that reaches the line and the concrete wrong
    result it then produces; without both the author can neither reproduce the
    risk nor rule it out, and answering it costs more than it can save. This
-   holds for a `question` too.
+   holds for a `question` too (*Severity and confidence*).
 5. **Pure style** — another way to write the same behaviour (an idiom, a naming
    taste, formatting, the order of things) that no convention of the
    repository backs. Without one it is a preference set against the author's,
    and the code does the same either way. A rule in the conventions layer is
    such a convention, and so is a rule written in a repository document; a
    remark that follows one is a nit (pass 6).
+
+These rules govern what the review raises on its own. What the reviewer asks
+for in the run — a focus area, or a command in the draft to write up their own
+note, check a hypothesis, or retag a finding as a nit — is their call: these
+rules do not refuse it, and a nit they ask for needs no convention.
 
 ## Noise: what to skip
 
@@ -82,10 +89,11 @@ substance.
    regression test for a fixed bug, brittle or over-mocked tests.
 5. **Readability** — what makes a reader believe the code does something it
    does not: a name that says other than what the code does, a comment that
-   contradicts it. The next change built on that belief goes wrong, so these
-   are raised for what the reader would get wrong, not as nits. Where the code
-   does the same and reads as clearly as your own version would, style begins
-   (*What not to raise*, 5).
+   contradicts it, dead code the change adds that no tool reports (a new
+   branch that cannot run, a new helper nothing calls). The next change built
+   on that belief goes wrong, so these are raised for what the reader would get
+   wrong, not as nits. Where the code does the same and makes no reader believe
+   anything false, another way to write it is style (*What not to raise*, 5).
 6. **Nits** — where the change departs from a repository convention. The nit
    names it: the `path:line` of a rule in the conventions layer or in a
    repository document. A tool's configuration is not such a convention: what
@@ -129,12 +137,13 @@ tag appears:
   discretion.
 - `❓ question` — information is needed to judge; not an assertion of a defect.
 
-**Confidence** — how sure you are: `high` / `medium` / `low`. A `low` finding
-whose mechanism you traced in code you read is posted as a `question`, whatever
-its severity would be: a shaky claim posted as a blocker costs the author a fix
-that may not be needed. Low confidence because no mechanism is traced means no
-finding (*What not to raise*, 4). Confidence is a triage signal: it appears in
-the Russian dump and drives sort order, and it is left out of posted comments.
+**Confidence** — how sure you are: `high` / `medium` / `low`. A `blocker` or
+`should-fix` you rate `low`, with its mechanism traced in code you read,
+becomes a `question`: a shaky claim tagged as a defect costs the author a fix
+that may not be needed. A `low` nit stays a nit — as a question it would slip
+past the cap of pass 6. With no traced mechanism there is no finding at all
+(*What not to raise*, 4). Confidence is a triage signal: it appears in the
+Russian dump and drives sort order, and it is left out of posted comments.
 
 **Order:** `blocker` → `should-fix` → `question` → `nit`; within a severity,
 higher confidence first.
