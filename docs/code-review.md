@@ -54,15 +54,17 @@ PR" or "review my changes".
 2. **Verify** — not under `--quick`: each blocker and should-fix goes to an
    independent, read-only critic sub-agent that tries to refute it from the
    code. A confirmed finding stays; one it cannot settle becomes a question
-   about what would settle it; a refuted one is dropped. The dropped ones are
-   listed in the session, never in the draft, under
-   `Dropped on verification:` with the reason and the lines it rests on —
-   after the dump, or on a PR after the closing message — so you can catch a
-   wrong refutation. A finding you asked for with a focus area or a rule of
-   the conventions layer is not dropped for being older than the change. The
-   step is skipped on a PR whose head could not be checked out, or whose
-   checkout in the scratch dir was kept at an older commit for its local
-   changes.
+   about what would settle it — unless the only open point is whether the
+   change reaches that code, which the skill settles from the diff; a refuted
+   one is dropped. The dropped ones are listed in the session, never in the
+   draft, under `Dropped on verification:` with the reason and the lines it
+   rests on — after the dump, or on a PR after the closing message — so you
+   can catch a wrong refutation. A finding on old code you asked for — with a
+   focus area that names that code, or a rule of the conventions layer that
+   brings old problems back — is not dropped for being older than the
+   change. The step is skipped on a PR whose head could not be checked out,
+   or whose checkout in the scratch dir was kept at an older commit for its
+   local changes.
 3. **Dump** — outside a PR and under `--quick`: every finding is listed in the
    session in Russian, numbered, with a severity (🔴 `blocker` / 🟠
    `should-fix` / 🔵 `nit` / ❓ `question`) and a confidence, and the run ends.
