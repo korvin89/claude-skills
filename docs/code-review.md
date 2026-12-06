@@ -6,7 +6,9 @@ An interactive, curation-first code review. It collects the diff itself, reads
 the full surrounding context of each changed file, reviews in ordered passes
 (intent → correctness → architecture → tests → readability → nits) with a
 severity and a confidence per finding, and optionally runs an independent second
-pass in a sub-agent. On a PR the findings go straight into **your GitHub draft
+pass in a sub-agent. Outside `--quick` an independent verifier then tries to
+refute each blocker and should-fix from the code, and what it refutes is
+dropped. On a PR the findings go straight into **your GitHub draft
 review**: curation happens there, and the review is submitted only by you.
 After the submit it can follow the PR and re-review what changed when the
 author asks again. The conversation is in Russian, the skill's fixed messages
@@ -18,20 +20,21 @@ The workflow itself is in
 [SKILL.md](../plugins/korvin89/skills/code-review/SKILL.md), with the draft
 loop in [references/draft-loop.md](../plugins/korvin89/skills/code-review/references/draft-loop.md)
 and the re-review in [references/re-review.md](../plugins/korvin89/skills/code-review/references/re-review.md);
-the review rules are in [references/rubric.md](../plugins/korvin89/skills/code-review/references/rubric.md).
+the review rules are in [references/rubric.md](../plugins/korvin89/skills/code-review/references/rubric.md),
+the verifier's role in [references/verifier.md](../plugins/korvin89/skills/code-review/references/verifier.md).
 
 ## Usage
 
 ```text
 /korvin89:code-review                 # review your local changes: everything not yet in origin/<default>
 /korvin89:code-review 1234            # review PR #1234 into your draft review (needs gh and jq 1.6+)
-/korvin89:code-review --quick         # single pass, dump findings, no questions, no draft
+/korvin89:code-review --quick         # single pass, dump findings, no questions, no verifier, no draft
 ```
 
 | Argument | What it does |
 |---|---|
 | `[pr-number \| #number \| pr-url]` | Review that PR; findings go into your draft review. Omit it → your local changes: the branch's commits since `origin/<default>`, uncommitted changes and untracked files. |
-| `--quick` | Skip the interactive flow: single pass, dump the findings, stop. |
+| `--quick` | Skip the interactive flow: single pass, no verifier, dump the findings, stop. |
 
 On a PR the skill reads the code at the PR's head, not in your checkout: it
 fetches the head from the git remote that points at the PR's repository into a
@@ -48,19 +51,27 @@ PR" or "review my changes".
 ## The flow
 
 1. **Config** — one prompt with the three questions above.
-2. **Dump** — outside a PR and under `--quick`: every finding is listed in the
+2. **Verify** — not under `--quick`: each blocker and should-fix goes to an
+   independent, read-only critic sub-agent that tries to refute it from the
+   code. A confirmed finding stays; one it cannot settle becomes a question
+   about what would settle it; a refuted one is dropped. The dropped ones are
+   listed in the session, never in the draft, under
+   `Dropped on verification:` with the reason — after the dump, or on a PR
+   after the closing message — so you can catch a wrong refutation. On a PR
+   whose head could not be checked out the step is skipped.
+3. **Dump** — outside a PR and under `--quick`: every finding is listed in the
    session in Russian, numbered, with a severity (🔴 `blocker` / 🟠
    `should-fix` / 🔵 `nit` / ❓ `question`) and a confidence, and the run ends.
-3. **Draft** — on a PR every finding becomes a thread in your pending review,
+4. **Draft** — on a PR every finding becomes a thread in your pending review,
    opened with `🤖 AI generated`, and the session gets only a link to the PR's
    files and the list of commands. If you have already started a draft (you
    can review in parallel), the findings join it, and points your own comments
    already make are left out. Findings in files outside the diff are listed in
    the session for your summary.
-4. **Loop** — once you say `watch` in the session, it watches the draft in the
+5. **Loop** — once you say `watch` in the session, it watches the draft in the
    background and edits it on your commands until you press **Submit** in
    GitHub; see *Working with the draft*.
-5. **Follow** — after the submit the same watcher follows the PR until it is
+6. **Follow** — after the submit the same watcher follows the PR until it is
    merged or closed, and re-reviews it when the author asks you again; see
    *After the submit*.
 
