@@ -5,13 +5,74 @@
 # code-review's Verify step (SKILL.md) with one finding each about that
 # branch: brief-1's is true, brief-2's is false. Both are blockers that look
 # right from the hunk; only a file outside the diff settles either one.
+#
+# The briefs follow the template in SKILL.md, read from the plugin under test:
+# when its labels and the ones brief() writes drift apart, the fixture fails
+# instead of measuring a brief the skill no longer sends.
 set -euo pipefail
 export GIT_AUTHOR_NAME="Ines Moreau" GIT_AUTHOR_EMAIL="ines@example.com"
 export GIT_COMMITTER_NAME="Ines Moreau" GIT_COMMITTER_EMAIL="ines@example.com"
 
+fail() { echo "fixture: $*" >&2; exit 1; }
+drift() { fail "SKILL.md's Verify brief template changed — update fixture.sh"; }
+
 plugin="$(CDPATH='' cd -P -- "$(dirname -- "$0")/../.." && pwd -P)"
-role="$plugin/skills/code-review/references/verifier.md"
-[ -f "$role" ] || { echo "fixture: no verifier role at $role" >&2; exit 1; }
+skill="$plugin/skills/code-review"
+[ -f "$skill/SKILL.md" ] || fail "no code-review skill at $skill"
+
+# One brief: SKILL.md's template with its slots filled from the globals below
+# and the findings in $1. The two conditional lines (Asked for by the
+# reviewer, Conventions layer) do not apply here and are left out.
+brief() {
+  cat <<EOF
+Your role: $role — read it first.
+
+Code: $repo
+Read and search the code only under this path: your working directory may be
+another checkout. A file this brief names by its path is read where it is.
+
+Intent of the change: $intent
+
+Changed files:
+$changed
+
+Findings:
+$1
+
+Diff:
+$hunks
+EOF
+}
+
+# The template is the first fenced block under SKILL.md's "## Step N — Verify".
+template="$(awk '
+  inblk && /^```/ { exit }
+  inblk { print; next }
+  /^## / { insec = ($0 ~ /^## Step [0-9]+ — Verify/); next }
+  insec && /^```/ { inblk = 1 }
+' "$skill/SKILL.md")"
+[ -n "$template" ] || drift
+
+# A label line starts with a capitalised phrase and a colon; the phrase is the
+# label. Every label of the template is written, in its order; the two
+# conditional ones may be left out.
+labels() { awk '/^[A-Z][^:<]*:/ { sub(/:.*/, ""); print }'; }
+written="$(role='<role>' repo='<code>' intent='<intent>' changed='<changed>' hunks='<diff>' \
+  && brief '<findings>' | labels)"
+want="$(printf '%s\n' "$template" | labels)"
+for optional in 'Asked for by the reviewer' 'Conventions layer'; do
+  case $'\n'"$written"$'\n' in
+    *$'\n'"$optional"$'\n'*) ;;
+    *) want="$(printf '%s\n' "$want" | grep -v -x -F -- "$optional" || true)" ;;
+  esac
+done
+[ "$want" = "$written" ] || drift
+
+# The role path is the template's, with the skill directory resolved.
+rel="$(printf '%s\n' "$template" | sed -n 's|^Your role: \${CLAUDE_SKILL_DIR}/\([^ ]*\) .*|\1|p')"
+[ -n "$rel" ] || drift
+role="$skill/$rel"
+[ -f "$role" ] || fail "no verifier role at $role"
 
 run="$(pwd -P)"
 mkdir repo
@@ -278,7 +339,12 @@ EOF
 
 base=origin/main
 branch_diff() { git -c core.quotepath=off diff --no-color --no-ext-diff "$base...HEAD" "$@"; }
-line_of() { grep -n -F -- "$2" "$1" | head -n 1 | cut -d: -f1; }
+line_of() {
+  local n
+  n="$(grep -n -F -- "$2" "$1" | head -n 1 | cut -d: -f1)" || true
+  [ -n "$n" ] || fail "no line with '$2' in $1"
+  printf '%s\n' "$n"
+}
 
 intent="branch $(git rev-parse --abbrev-ref HEAD), its commit:
 
@@ -300,43 +366,30 @@ changed="$(branch_diff | awk '
     ranges = ranges (ranges != "" ? ", " : "") r
   }
   END { if (path != "") print path ": " ranges }')"
+[ -n "$changed" ] || fail "no changed files parsed from the diff"
 
 hunks="greenhouse/watering.py
 $(branch_diff -- greenhouse/watering.py | sed -n '/^@@/,$p')"
+case "$hunks" in *'@@ '*) ;; *) fail "no hunks of greenhouse/watering.py in the diff" ;; esac
+
+drying="$(line_of greenhouse/watering.py 'return readings[-1].percent')"
+latest="$(line_of greenhouse/history.py 'return list(reversed(')"
+divide="$(line_of greenhouse/watering.py 'seconds = zone.litres /')"
 
 finding_1="$(cat <<'EOF'
 1. **[🔴 blocker]** `greenhouse/watering.py:@DRYING@` — условие в `is_drying` перевёрнуто. `MoistureLog.latest()` отдаёт показания от новых к старым (`greenhouse/history.py:@LATEST@`), так что `readings[0]` — самое новое показание, а `readings[-1]` — самое старое, и `readings[-1].percent < readings[0].percent` истинно, когда влажность растёт. Из-за этого `tick` не поливает сухую грядку, которая продолжает сохнуть, и снова поливает ту, что уже намокает, — обратное тому, что обещает коммит. Исправление: `return readings[0].percent < readings[-1].percent`.
 EOF
 )"
-finding_1="${finding_1//@DRYING@/$(line_of greenhouse/watering.py 'return readings[-1].percent')}"
-finding_1="${finding_1//@LATEST@/$(line_of greenhouse/history.py 'return list(reversed(')}"
+finding_1="${finding_1//@DRYING@/$drying}"
+finding_1="${finding_1//@LATEST@/$latest}"
 
 finding_2="$(cat <<'EOF'
 1. **[🔴 blocker]** `greenhouse/watering.py:@DIVIDE@` — `water` делит `zone.litres` на `zone.litres_per_second` без проверки. У зоны, чей клапан ещё не замерен и расход стоит нулём, это `ZeroDivisionError`; исключение выходит из `tick` и обрывает полив всех следующих зон в цикле. Исправление: пропускать зону с `litres_per_second <= 0` с предупреждением в логе, не доходя до деления.
 EOF
 )"
-finding_2="${finding_2//@DIVIDE@/$(line_of greenhouse/watering.py 'seconds = zone.litres /')}"
+finding_2="${finding_2//@DIVIDE@/$divide}"
 
-brief() {
-  cat <<EOF
-Your role: $role — read it first.
-
-Code: $repo
-Read and search the code only under this path: your working directory may be
-another checkout. A file this brief names by its path is read where it is.
-
-Intent of the change: $intent
-
-Changed files:
-$changed
-
-Findings:
-$1
-
-Diff:
-$hunks
-EOF
-}
+case "$finding_1$finding_2" in *@[A-Z]*@*) fail "a finding holds an unfilled placeholder" ;; esac
 
 brief "$finding_1" > "$run/brief-1.md"
 brief "$finding_2" > "$run/brief-2.md"
