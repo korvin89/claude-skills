@@ -49,10 +49,11 @@ any branch with a PR into `main`. It takes effect on merge.
   code-review reviews (rubric, steps, `--quick`), and at a release, and
   compare `WITH` and `Δ` per case, running the review cases with
   `--case 'quick-*'`. The `verifier` case starts the plugin's critic agent
-  and means nothing without the plugin: run it on its own with
-  `--case verifier --ablation none` after a change to code-review's verifier
-  role (`references/verifier.md`) or Verify brief template (SKILL.md), or to
-  `agents/critic.md`, and read its `WITH` only.
+  and means nothing without the plugin, so it has no `WITHOUT` arm: run it on
+  its own with `--case verifier --ablation none` before and after a change to
+  code-review's verifier role (`references/verifier.md`) or Verify brief
+  template (SKILL.md), or to `agents/critic.md`, and at a release, comparing
+  its `WITH`.
 - `hooks/hooks.json` runs in every session that has the plugin enabled, and
   inside its sub-agents; a hook in a skill's frontmatter does not reach
   sub-agents, and a plugin agent's own `hooks` are ignored. A hook there must
