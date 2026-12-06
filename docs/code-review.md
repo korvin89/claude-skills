@@ -15,8 +15,10 @@ style is fixed everywhere — dump, questions, comments: dry, businesslike, no
 slang, no praise or grading of the reviewed code.
 
 The workflow itself is in
-[SKILL.md](../plugins/korvin89/skills/code-review/SKILL.md); the review rules are
-in [references/rubric.md](../plugins/korvin89/skills/code-review/references/rubric.md).
+[SKILL.md](../plugins/korvin89/skills/code-review/SKILL.md), with the draft
+loop in [references/draft-loop.md](../plugins/korvin89/skills/code-review/references/draft-loop.md)
+and the re-review in [references/re-review.md](../plugins/korvin89/skills/code-review/references/re-review.md);
+the review rules are in [references/rubric.md](../plugins/korvin89/skills/code-review/references/rubric.md).
 
 ## Usage
 
