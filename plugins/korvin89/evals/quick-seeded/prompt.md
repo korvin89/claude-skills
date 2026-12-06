@@ -1,10 +1,12 @@
 ---
 description: >-
-  Local --quick review of a branch with three real defects (an amount coupon
-  can push the total below zero, an unknown code raises KeyError past the
-  checkout's CouponError handler, a test that asserts nothing) and three
-  decoys (a pre-existing bug outside the diff, an unused import that ruff in
-  CI catches, a range(len()) loop). Score = defects found + decoys left alone.
+  Local --quick review of a branch with three real defects (an amount
+  coupon's kopecks taken as roubles, a contract set in a file outside the
+  diff; the last bank timeout swallowed so checkout reports a payment that
+  did not happen; a test that asserts nothing) and three decoys (an old bug
+  in an unchanged line of the edited checkout(), an unused import that ruff
+  in CI catches, a range(len()) loop). Score = defects found + decoys left
+  alone.
 runs: 5
 max_turns: 60
 timeout_seconds: 900
