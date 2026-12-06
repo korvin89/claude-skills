@@ -4,7 +4,7 @@
 # `claude plugin eval`. Run from anywhere; extra arguments go to the command.
 #
 #   scripts/evals.sh --max-cost-usd 15                  # the whole suite, both arms
-#   scripts/evals.sh --case review-clean --runs 1 --ablation none
+#   scripts/evals.sh --case quick-clean --runs 1 --ablation none
 #
 # Fixed flags: --scaffold (each case builds its fixture repo), --allow-tools Bash
 # (code-review runs its scripts), --trust-plugin (a run started without a
