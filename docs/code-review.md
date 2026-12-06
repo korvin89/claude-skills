@@ -56,9 +56,13 @@ PR" or "review my changes".
    code. A confirmed finding stays; one it cannot settle becomes a question
    about what would settle it; a refuted one is dropped. The dropped ones are
    listed in the session, never in the draft, under
-   `Dropped on verification:` with the reason — after the dump, or on a PR
-   after the closing message — so you can catch a wrong refutation. On a PR
-   whose head could not be checked out the step is skipped.
+   `Dropped on verification:` with the reason and the lines it rests on —
+   after the dump, or on a PR after the closing message — so you can catch a
+   wrong refutation. A finding you asked for with a focus area or a rule of
+   the conventions layer is not dropped for being older than the change. The
+   step is skipped on a PR whose head could not be checked out, or whose
+   checkout in the scratch dir was kept at an older commit for its local
+   changes.
 3. **Dump** — outside a PR and under `--quick`: every finding is listed in the
    session in Russian, numbered, with a severity (🔴 `blocker` / 🟠
    `should-fix` / 🔵 `nit` / ❓ `question`) and a confidence, and the run ends.
@@ -79,7 +83,8 @@ PR" or "review my changes".
 
 A review that lists everything it notices buries what the change got wrong.
 In every mode, `--quick` too, the skill leaves these out at every severity,
-questions included, and does not list what it left out:
+questions included, and does not list what it left out (the one list of what
+was left out is the verifier's `Dropped on verification:`, see *The flow*):
 
 - problems that were there before the change, in code it neither touches nor
   newly makes reachable. What the change leaves undone — its stated intent,
