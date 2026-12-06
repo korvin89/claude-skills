@@ -194,7 +194,9 @@ When the author asks for your review again — or you say `re-review`, or run
 after your last review (a bare reply in a thread does not count), plus your
 open threads. The result is a new draft:
 
-- findings on the new code, as usual;
+- findings on the new code, as usual, but no new nits: the author has been
+  through one round already, and more nits would drag the PR out without
+  changing what the code does;
 - in a thread the author fixed, or argued convincingly about: a `🤖💬` note
   for you; resolve the thread, and `validate draft` removes the note before
   Submit once you confirm;

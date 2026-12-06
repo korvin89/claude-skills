@@ -22,7 +22,10 @@ after all. It is the workflow of SKILL.md with these differences:
   bash "<skill-dir>/scripts/draft.sh" threads <pr>
   ```
 - **Pass 1** (Step 4) covers the delta: a new finding is about code that
-  changed after the last review and is not already raised in a thread.
+  changed after the last review and is not already raised in a thread. It
+  raises no new nits: the author has been through one round of review
+  already, and a new nit drags the PR out without changing what the code
+  does.
 - **Threads.** For each thread in `threads`, unless it already holds a draft
   `ai` or `🤖💬` reply of yours, check the point against the code at the head
   and the author's replies, then reply in it:
