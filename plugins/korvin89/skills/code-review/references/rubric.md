@@ -27,11 +27,11 @@ to look at them.
 
 1. **Problems that existed before the change** — defects in code the change
    neither touches (the lines the diff adds or changes) nor newly makes
-   reachable (old code now given input it never got before). The author did
-   not write them and need not fix them here; raising one, even as an aside
-   that it lies outside the change, moves the review off the change and
-   dilutes what the change itself got wrong. There is no tag for them. What
-   the change leaves undone is still its own: a stated intent not met
+   reachable (old code the change now runs, or now feeds inputs or results it
+   never got before). The author did not write them and need not fix them
+   here; raising one, even as an aside that it lies outside the change, moves
+   the review off the change and dilutes what the change itself got wrong.
+   What the change leaves undone is still its own: a stated intent not met
    (pass 1), new behaviour with no test (pass 4).
 2. **What the repository's linters, type checkers and CI already check.** Their
    configuration and the CI workflows in the repository decide what that is:
@@ -44,11 +44,14 @@ to look at them.
    `@ts-ignore`, …) is the author's decision about that rule at that line. What
    the rule would say is not raised; a defect on that line with a mechanism of
    its own still is.
-4. **Speculation** — a risk without its mechanism traced in code you read. The
-   mechanism is a concrete input that reaches the line and the concrete wrong
-   result it then produces; without both the author can neither reproduce the
-   risk nor rule it out, and answering it costs more than it can save. This
-   holds for a `question` too (*Severity and confidence*).
+4. **Speculation** — a claim, or a suspicion, that the code produces a wrong
+   result, without its mechanism traced in code you read. The mechanism is a
+   concrete input that reaches the line and the concrete wrong result it then
+   produces; without both the author can neither reproduce the risk nor rule
+   it out, and answering it costs more than it can save. This holds for a
+   `question` too (*Severity and confidence*). Findings of other kinds — a
+   misleading name, dead code, new behaviour with no test — rest on the lines
+   they cite (*Evidence*).
 5. **Pure style** — another way to write the same behaviour (an idiom, a naming
    taste, formatting, the order of things) that no convention of the
    repository backs. Without one it is a preference set against the author's,
@@ -56,10 +59,12 @@ to look at them.
    such a convention, and so is a rule written in a repository document; a
    remark that follows one is a nit (pass 6).
 
-These rules govern what the review raises on its own. What the reviewer asks
-for in the run — a focus area, or a command in the draft to write up their own
-note, check a hypothesis, or retag a finding as a nit — is their call: these
-rules do not refuse it, and a nit they ask for needs no convention.
+These rules govern what the review raises on its own. A command of the
+reviewer's in the draft — write up their own note, check a hypothesis, retag a
+finding as a nit — is their call: these rules do not refuse it, and a nit they
+ask for needs no convention. A focus area only raises attention (*Focus
+areas*), and these rules hold inside it; what the focus itself names comes
+back — old code in a module, say, or naming.
 
 ## Noise: what to skip
 
@@ -90,10 +95,12 @@ substance.
 5. **Readability** — what makes a reader believe the code does something it
    does not: a name that says other than what the code does, a comment that
    contradicts it, dead code the change adds that no tool reports (a new
-   branch that cannot run, a new helper nothing calls). The next change built
-   on that belief goes wrong, so these are raised for what the reader would get
-   wrong, not as nits. Where the code does the same and makes no reader believe
-   anything false, another way to write it is style (*What not to raise*, 5).
+   branch the code before it already rules out, a new helper nothing calls; a
+   branch that a value the types allow can reach is not dead). The next change
+   built on that belief goes wrong, so these are raised for what the reader
+   would get wrong, not as nits. Where the code does the same and makes no
+   reader believe anything false, another way to write it is style (*What not
+   to raise*, 5).
 6. **Nits** — where the change departs from a repository convention. The nit
    names it: the `path:line` of a rule in the conventions layer or in a
    repository document. A tool's configuration is not such a convention: what
@@ -140,10 +147,11 @@ tag appears:
 **Confidence** — how sure you are: `high` / `medium` / `low`. A `blocker` or
 `should-fix` you rate `low`, with its mechanism traced in code you read,
 becomes a `question`: a shaky claim tagged as a defect costs the author a fix
-that may not be needed. A `low` nit stays a nit — as a question it would slip
-past the cap of pass 6. With no traced mechanism there is no finding at all
-(*What not to raise*, 4). Confidence is a triage signal: it appears in the
-Russian dump and drives sort order, and it is left out of posted comments.
+that may not be needed. A claim or a suspicion of a wrong result with no
+traced mechanism is not raised at all (*What not to raise*, 4). A `low` nit
+stays a nit — as a question it would slip past the cap of pass 6. Confidence
+is a triage signal: it appears in the Russian dump and drives sort order, and
+it is left out of posted comments.
 
 **Order:** `blocker` → `should-fix` → `question` → `nit`; within a severity,
 higher confidence first.
