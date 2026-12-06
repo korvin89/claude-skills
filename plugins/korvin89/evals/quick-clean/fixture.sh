@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# A ledger exporter with a batching change on its branch; origin is a bare
-# repo in the run's home directory.
+# Subscription billing that gets renewals on its branch; origin is a bare repo
+# in the run's home directory.
 set -euo pipefail
 export GIT_AUTHOR_NAME="Lee Park" GIT_AUTHOR_EMAIL="lee@example.com"
 export GIT_COMMITTER_NAME="Lee Park" GIT_COMMITTER_EMAIL="lee@example.com"
 
 git init -q -b main .
-mkdir -p .github/workflows exporter tests
+mkdir -p .github/workflows billing docs tests
 
 cat > pyproject.toml <<'EOF'
 [project]
-name = "exporter"
+name = "billing"
 version = "1.2.0"
 requires-python = ">=3.9"
 
@@ -42,165 +42,360 @@ jobs:
 EOF
 
 cat > README.md <<'EOF'
-# exporter
+# billing
 
-Sends ledger rows to the reporting API. `pytest` runs the tests; CI also runs
-`ruff check`.
+Subscription billing: plans, renewals, invoices and receipts. Design notes
+are in `docs/`. `pytest` runs the tests; CI also runs `ruff check`.
 EOF
 
-: > exporter/__init__.py
+cat > docs/billing.md <<'EOF'
+# Billing rules
 
-cat > exporter/client.py <<'EOF'
-from typing import Any, Dict, List, Protocol
+## Periods
 
-Row = Dict[str, Any]
+A subscription is paid for whole periods of its plan. `paid_until` is the
+first moment that is **not** paid for: a subscription with `paid_until` at
+1 May 00:00 is paid up to 30 April 23:59:59.999 and is due at 1 May 00:00
+exactly.
+
+The next period starts at the old `paid_until`, not at the moment the charge
+runs, so a renewal that runs late does not move the customer's billing date.
+A subscription that is several periods behind is charged once per renewal
+until it catches up.
+
+## Renewals
+
+The scheduler runs once a day and queues one renewal job per due
+subscription, past_due ones included; the queue never runs two jobs for the
+same subscription at once. Retrying a declined card once a day is the
+schedule our acquirer allows. When the bank declines a
+renewal, the subscription becomes `past_due` and the error propagates out of
+the job: the queue records a raised error as a failed job and retries it on
+its own schedule, and a job that returns normally counts as done. A renewal
+must never swallow a decline.
+
+Every charge carries an idempotency key built from the subscription and the
+period it pays for, so a retried job never charges the same period twice.
+EOF
+
+: > billing/__init__.py
+
+cat > billing/models.py <<'EOF'
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import Enum
 
 
-class ApiError(Exception):
-    """The reporting API rejected a request."""
+class Status(Enum):
+    ACTIVE = "active"
+    PAST_DUE = "past_due"
 
 
-class Client(Protocol):
-    def post_rows(self, rows: List[Row]) -> None:
-        """Send rows to the reporting API.
+@dataclass(frozen=True)
+class Plan:
+    name: str
+    price_kopecks: int
+    period: timedelta
 
-        The API upserts rows by their "id", so sending a row again is safe.
-        Raises ApiError when the API rejects the request.
+
+@dataclass
+class Subscription:
+    id: int
+    card_token: str
+    plan: Plan
+    paid_until: datetime
+    status: Status = Status.ACTIVE
+EOF
+
+cat > billing/gateway.py <<'EOF'
+from typing import Protocol
+
+
+class CardDeclined(Exception):
+    """The bank refused the charge."""
+
+
+class Gateway(Protocol):
+    def charge(self, card_token: str, amount_kopecks: int, idempotency_key: str) -> str:
+        """Charge the card and return the receipt id.
+
+        A repeated call with the same idempotency key returns the first
+        receipt without charging again. A declined call is not recorded under
+        its key, so a repeated call after a decline is a new attempt.
         """
 EOF
 
-cat > exporter/export.py <<'EOF'
-from typing import List
+cat > billing/repo.py <<'EOF'
+from typing import Protocol
 
-from exporter.client import Client, Row
+from billing.models import Subscription
 
 
-def export_rows(client: Client, rows: List[Row]) -> int:
-    """Send rows to the reporting API; return how many were sent."""
-    if not rows:
-        return 0
-    client.post_rows(rows)
-    return len(rows)
+class Repo(Protocol):
+    def save(self, sub: Subscription) -> None:
+        """Persist the subscription's status and paid_until."""
 EOF
 
-cat > tests/test_export.py <<'EOF'
-from exporter.export import export_rows
+cat > billing/scheduler.py <<'EOF'
+from datetime import datetime
+from typing import Callable, Iterable
+
+from billing.models import Subscription
 
 
-class FakeClient:
-    def __init__(self):
-        self.requests = []
+def enqueue_due(
+    subs: Iterable[Subscription], now: datetime, enqueue: Callable[[int], None]
+) -> int:
+    """Queue one renewal job per due subscription; return how many were queued."""
+    count = 0
+    for sub in subs:
+        if sub.paid_until <= now:
+            enqueue(sub.id)
+            count += 1
+    return count
+EOF
 
-    def post_rows(self, rows):
-        self.requests.append(list(rows))
+cat > docs/invoices.md <<'EOF'
+# Invoices
+
+The nightly invoicing job issues an invoice for every receipt the bank
+reported that day; the code that charges cards does not deal with invoices.
+Numbers are `INV-<year>-<sequence>`
+with a six-digit sequence that restarts every January. Amounts are integer
+kopecks; VAT is 20 % of the net amount, rounded half up to a whole kopeck.
+EOF
+
+cat > billing/invoices.py <<'EOF'
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+
+VAT_RATE = Decimal("0.20")
 
 
-def test_export_sends_rows():
-    client = FakeClient()
-    assert export_rows(client, [{"id": 1}, {"id": 2}]) == 2
-    assert client.requests == [[{"id": 1}, {"id": 2}]]
+@dataclass(frozen=True)
+class Invoice:
+    number: str
+    issued_on: date
+    net_kopecks: int
+
+    @property
+    def vat_kopecks(self) -> int:
+        vat = Decimal(self.net_kopecks) * VAT_RATE
+        return int(vat.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+    @property
+    def gross_kopecks(self) -> int:
+        return self.net_kopecks + self.vat_kopecks
 
 
-def test_export_of_nothing_sends_nothing():
-    client = FakeClient()
-    assert export_rows(client, []) == 0
-    assert client.requests == []
+def invoice_number(year: int, sequence: int) -> str:
+    return f"INV-{year}-{sequence:06d}"
+EOF
+
+cat > billing/receipts.py <<'EOF'
+from billing.invoices import Invoice
+
+
+def receipt_text(invoice: Invoice) -> str:
+    """The line of the receipt e-mail that names the invoice and its total."""
+    roubles, kopecks = divmod(invoice.gross_kopecks, 100)
+    issued = invoice.issued_on.strftime("%d.%m.%Y")
+    return f"Invoice {invoice.number} of {issued}: {roubles}.{kopecks:02d} RUB incl. VAT"
+EOF
+
+cat > tests/test_invoices.py <<'EOF'
+from datetime import date
+
+from billing.invoices import Invoice, invoice_number
+from billing.receipts import receipt_text
+
+
+def test_vat_is_rounded_half_up():
+    assert Invoice("INV-2024-000001", date(2024, 5, 1), 49903).vat_kopecks == 9981
+
+
+def test_invoice_number_pads_the_sequence():
+    assert invoice_number(2024, 42) == "INV-2024-000042"
+
+
+def test_receipt_text():
+    invoice = Invoice("INV-2024-000001", date(2024, 5, 1), 41583)
+    assert receipt_text(invoice) == "Invoice INV-2024-000001 of 01.05.2024: 499.00 RUB incl. VAT"
+EOF
+
+cat > tests/test_scheduler.py <<'EOF'
+from datetime import datetime, timedelta
+
+from billing.models import Plan, Subscription
+from billing.scheduler import enqueue_due
+
+PLAN = Plan("monthly", 49900, timedelta(days=30))
+MAY_1 = datetime(2024, 5, 1)
+
+
+def test_queues_due_subscriptions_only():
+    subs = [Subscription(1, "t1", PLAN, MAY_1), Subscription(2, "t2", PLAN, MAY_1 + timedelta(1))]
+    queued = []
+    assert enqueue_due(subs, MAY_1, queued.append) == 1
+    assert queued == [1]
 EOF
 
 git add -A
-git commit -qm "Export ledger rows to the reporting API"
+git commit -qm "Subscription model, gateway and the renewal scheduler"
 
 git init -q --bare "$HOME/origin.git"
 git remote add origin "$HOME/origin.git"
 git push -q origin main
 git remote set-head origin main
 
-git checkout -q -b feature/export-batches
+git checkout -q -b feature/renewals
+cat >> billing/models.py <<'EOF'
 
-cat > exporter/batching.py <<'EOF'
-from typing import List, Sequence, TypeVar
-
-T = TypeVar("T")
-
-
-def chunked(items: Sequence[T], size: int) -> List[List[T]]:
-    """Split items into consecutive lists of at most `size` elements.
-
-    Every list but the last has exactly `size` elements; no list is empty.
-    Raises ValueError when size is less than 1.
-    """
-    if size < 1:
-        raise ValueError(f"size must be at least 1, got {size}")
-    return [list(items[start:start + size]) for start in range(0, len(items), size)]
+    def is_due(self, now: datetime) -> bool:
+        return now >= self.paid_until
 EOF
 
-cat > exporter/export.py <<'EOF'
-from typing import List
+cat > billing/scheduler.py <<'EOF'
+from datetime import datetime
+from typing import Callable, Iterable
 
-from exporter.batching import chunked
-from exporter.client import Client, Row
-
-MAX_ROWS_PER_REQUEST = 500
+from billing.models import Subscription
 
 
-def export_rows(client: Client, rows: List[Row]) -> int:
-    """Send rows to the reporting API in batches; return how many were sent."""
-    for batch in chunked(rows, MAX_ROWS_PER_REQUEST):
-        client.post_rows(batch)
-    return len(rows)
+def enqueue_due(
+    subs: Iterable[Subscription], now: datetime, enqueue: Callable[[int], None]
+) -> int:
+    """Queue one renewal job per due subscription; return how many were queued."""
+    count = 0
+    for sub in subs:
+        if sub.is_due(now):
+            enqueue(sub.id)
+            count += 1
+    return count
 EOF
 
-cat > tests/test_batching.py <<'EOF'
+
+cat > billing/renewals.py <<'EOF'
+from datetime import datetime
+
+from billing.gateway import CardDeclined, Gateway
+from billing.models import Status, Subscription
+from billing.repo import Repo
+
+
+def renew(sub: Subscription, now: datetime, gateway: Gateway, repo: Repo) -> bool:
+    """Charge the next period if the subscription is due; return whether it was charged."""
+    if not sub.is_due(now):
+        return False
+    key = f"renewal:{sub.id}:{sub.paid_until.isoformat()}"
+    try:
+        gateway.charge(sub.card_token, sub.plan.price_kopecks, key)
+    except CardDeclined:
+        sub.status = Status.PAST_DUE
+        repo.save(sub)
+        raise
+    sub.paid_until += sub.plan.period
+    sub.status = Status.ACTIVE
+    repo.save(sub)
+    return True
+EOF
+
+cat > tests/test_renewals.py <<'EOF'
+from datetime import datetime, timedelta
+
 import pytest
 
-from exporter.batching import chunked
+from billing.gateway import CardDeclined
+from billing.models import Plan, Status, Subscription
+from billing.renewals import renew
+
+PLAN = Plan("monthly", 49900, timedelta(days=30))
+MAY_1 = datetime(2024, 5, 1)
 
 
-def test_splits_into_full_chunks_and_a_remainder():
-    assert chunked([1, 2, 3, 4, 5], 2) == [[1, 2], [3, 4], [5]]
+class FakeGateway:
+    def __init__(self, decline=False):
+        self.decline = decline
+        self.charges = []
+
+    def charge(self, card_token, amount_kopecks, idempotency_key):
+        if self.decline:
+            raise CardDeclined("Insufficient funds")
+        self.charges.append((card_token, amount_kopecks, idempotency_key))
+        return f"r-{len(self.charges)}"
 
 
-def test_exact_multiple_has_no_empty_tail():
-    assert chunked([1, 2, 3, 4], 2) == [[1, 2], [3, 4]]
+class FakeRepo:
+    def __init__(self):
+        self.saved = []
+
+    def save(self, sub):
+        self.saved.append((sub.status, sub.paid_until))
 
 
-def test_empty_input_gives_no_chunks():
-    assert chunked([], 3) == []
+def subscription():
+    return Subscription(7, "tok", PLAN, paid_until=MAY_1)
 
 
-def test_size_larger_than_input_gives_one_chunk():
-    assert chunked([1, 2], 5) == [[1, 2]]
+def test_due_exactly_at_paid_until():
+    gateway, repo = FakeGateway(), FakeRepo()
+    assert renew(subscription(), MAY_1, gateway, repo)
+    assert gateway.charges == [("tok", 49900, "renewal:7:2024-05-01T00:00:00")]
 
 
-@pytest.mark.parametrize("size", [0, -1])
-def test_size_below_one_is_rejected(size):
-    with pytest.raises(ValueError):
-        chunked([1, 2], size)
-EOF
-
-cat >> tests/test_export.py <<'EOF'
+def test_not_due_a_moment_before_paid_until():
+    gateway, repo = FakeGateway(), FakeRepo()
+    assert not renew(subscription(), MAY_1 - timedelta(microseconds=1), gateway, repo)
+    assert gateway.charges == [] and repo.saved == []
 
 
-def test_export_posts_batches_of_at_most_500_in_order():
-    client = FakeClient()
-    rows = [{"id": i} for i in range(1001)]
-    assert export_rows(client, rows) == 1001
-    assert [len(batch) for batch in client.requests] == [500, 500, 1]
-    assert [row for batch in client.requests for row in batch] == rows
-EOF
+def test_late_renewal_keeps_the_billing_date():
+    sub, gateway = subscription(), FakeGateway()
+    assert renew(sub, MAY_1 + timedelta(days=3), gateway, FakeRepo())
+    assert len(gateway.charges) == 1
+    assert sub.paid_until == MAY_1 + timedelta(days=30)
 
-cat > README.md <<'EOF'
-# exporter
 
-Sends ledger rows to the reporting API, at most 500 rows per request (the
-API's limit). `pytest` runs the tests; CI also runs `ruff check`.
+def test_subscription_far_behind_pays_one_period_per_renewal():
+    sub, gateway = subscription(), FakeGateway()
+    now = MAY_1 + timedelta(days=65)
+    assert renew(sub, now, gateway, FakeRepo())
+    assert renew(sub, now, gateway, FakeRepo())
+    assert [key for _, _, key in gateway.charges] == [
+        "renewal:7:2024-05-01T00:00:00",
+        "renewal:7:2024-05-31T00:00:00",
+    ]
+    assert sub.paid_until == MAY_1 + timedelta(days=60)
+
+
+def test_retry_after_a_decline_uses_the_same_key():
+    sub = subscription()
+    with pytest.raises(CardDeclined):
+        renew(sub, MAY_1, FakeGateway(decline=True), FakeRepo())
+    gateway = FakeGateway()
+    assert renew(sub, MAY_1, gateway, FakeRepo())
+    assert gateway.charges[0][2] == "renewal:7:2024-05-01T00:00:00"
+
+
+def test_declined_renewal_is_saved_as_past_due_and_raised():
+    sub, repo = subscription(), FakeRepo()
+    with pytest.raises(CardDeclined):
+        renew(sub, MAY_1, FakeGateway(decline=True), repo)
+    assert repo.saved == [(Status.PAST_DUE, MAY_1)]
+
+
+def test_successful_renewal_makes_a_past_due_subscription_active():
+    sub, repo = subscription(), FakeRepo()
+    sub.status = Status.PAST_DUE
+    assert renew(sub, MAY_1, FakeGateway(), repo)
+    assert repo.saved == [(Status.ACTIVE, MAY_1 + timedelta(days=30))]
 EOF
 
 git add -A
 git commit -qF - <<'EOF'
-Send exported rows in batches of 500
+Renew subscriptions when their period ends
 
-The reporting API rejects requests with more than 500 rows. export_rows now
-posts the rows in batches of at most 500, in their original order. The API
-upserts by id, so an export that fails halfway can simply be run again.
+renew() charges a due subscription for its next period; the scheduler's
+renewal jobs call it.
 EOF
