@@ -47,7 +47,10 @@ any branch with a PR into `main`. It takes effect on merge.
   through, e.g. `--case quick-seeded --runs 1 --ablation none` while working
   on one case). Run it with `--max-cost-usd` before and after a change to how
   code-review reviews (rubric, steps, `--quick`), and at a release, and
-  compare `WITH` and `Δ` per case.
+  compare `WITH` and `Δ` per case. The `verifier` case starts the plugin's
+  critic agent and means nothing without the plugin: run the review cases
+  with `--case 'quick-*'`, and `verifier` on its own with
+  `--case verifier --ablation none`.
 - `hooks/hooks.json` runs in every session that has the plugin enabled, and
   inside its sub-agents; a hook in a skill's frontmatter does not reach
   sub-agents, and a plugin agent's own `hooks` are ignored. A hook there must
