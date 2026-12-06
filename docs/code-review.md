@@ -68,15 +68,20 @@ A review that lists everything it notices buries what the change got wrong.
 In every mode, `--quick` too, the skill leaves these out at every severity,
 questions included, and does not list what it left out:
 
-- problems that were there before the change: it reviews the lines the diff
-  adds or changes and what the change newly makes reachable;
-- what your linters, type checkers and CI already check, going by their
-  configuration in the repository: the tool reports it anyway;
-- rules silenced in the code with a suppression comment;
+- problems that were there before the change, in code it neither touches nor
+  newly makes reachable. What the change leaves undone — its stated intent,
+  tests for its new behaviour — is still raised;
+- what your linters, type checkers and CI already report, going by their
+  configuration in the repository: the tool reports it anyway. A wrong result
+  the line produces is still raised;
+- rules silenced in the code with a suppression comment. A defect of its own
+  on that line is still raised;
 - risks it cannot trace, in the code it read, to a concrete input and a
   concrete wrong result;
 - pure style — another way to write the same behaviour — that no convention of
-  your repository backs.
+  your repository backs. A name or a comment that says other than what the
+  code does, and dead code the change adds that no tool reports, are not
+  style: they are raised as real problems, not as nits.
 
 A claim about what the code does cites the `file:line` it was read at. A nit
 is raised only when it names the convention it rests on, as `path:line`: a
@@ -84,6 +89,10 @@ rule in the conventions layer (see *Per-repo conventions layer*) or in a
 document of the repository. A tool's configuration does not count, since the
 tool reports what it is configured to check. A review has at most five nits,
 the ones that matter most.
+
+These limits are on what the review raises by itself. What you ask for — a
+focus area, `ai: write up`, a hypothesis to check, a retag to `nit` — is done
+as asked.
 
 ## Working with the draft
 
