@@ -36,8 +36,8 @@ meanwhile; answer as usual, the watcher keeps running.
 | `REPLIED <n> <url>` | `<n> new replies in your threads: <url>`; arm again |
 | `SUBMITTED <url>` | `Review submitted: <url>. Following the PR: new commits, replies, a new review request.`; arm again |
 | `DISCARDED following` | `Draft discarded. Following the PR.`; arm again |
-| `DISCARDED` | `Draft discarded; watching stopped.`; clean up; the loop ends |
-| `MERGED` · `CLOSED` | `PR merged; watching stopped.` · `PR closed; watching stopped.`; clean up; the loop ends |
+| `DISCARDED` | `Draft discarded; watching stopped.`; clean up (*Cleanup*, SKILL.md); the loop ends |
+| `MERGED` · `CLOSED` | `PR merged; watching stopped.` · `PR closed; watching stopped.`; clean up (*Cleanup*, SKILL.md); the loop ends |
 | `AUTH …` | `gh is not logged in: run gh auth login, then say watch.`; watching stops |
 | `ERROR no review scratch …` | `Watching stopped: no review scratch here; run /korvin89:code-review <pr> first.`; watching stops |
 | `ERROR <message>` | `Watching stopped: <message>. Say watch to resume.`; watching stops |
@@ -56,10 +56,10 @@ itself. Else take every thread with `actionable: true`. For each:
    target's body from this state: if the reviewer edited it in GitHub, their
    edit is the base.
 2. **Do** what is asked (table below). Commands are free text; interpret them.
-   Rewritten text follows the invariants and the comment language unless the
-   command names another language. `draft.sh edit` replaces the whole body:
-   keep the marker and the tag. A guard refusal (exit 7) means the request
-   touches what you may not; say so in a reply instead.
+   Rewritten text follows the invariants (SKILL.md) and the comment language
+   unless the command names another language. `draft.sh edit` replaces the
+   whole body: keep the marker and the tag. A guard refusal (exit 7) means the
+   request touches what you may not; say so in a reply instead.
 3. **Close** the thread one of two ways:
    - done → delete the `cmd` comments you read and your `🤖💬` replies in this
      thread (`draft.sh delete <pr> <ids…>`), so only the target remains — a
