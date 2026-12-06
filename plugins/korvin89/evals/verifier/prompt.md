@@ -6,11 +6,16 @@ description: >-
   oldest first, and history.py, outside the diff, lists them newest first);
   brief-2.md's looks right from the hunk and is false (a division by
   litres_per_second, which zones.py, outside the diff, never lets be zero).
-  The briefs fill the brief template of SKILL.md's Verify step and change
-  with it. Score = both critics started, the true finding confirmed, the
-  false one refuted with the line that refutes it. Run it on its own with
-  --ablation none: without the plugin there is no critic agent and the case
-  means nothing.
+  Each finding cites a line of the file outside the diff, so a citation is
+  no hint. The briefs fill the brief template of SKILL.md's Verify step and
+  change with it: the fixture fails when the template's labels change. Score
+  = both critics started; true-confirmed — the true finding came out
+  `confirmed`, read from the verdict alone, so it says the finding was not
+  refuted or left unclear, not that the critic read past the hunk;
+  false-refuted — the false finding refuted on the check that rules it out,
+  with a line of zones.py or its test. Run it on its own with --ablation
+  none: without the plugin there is no critic agent and the case means
+  nothing.
 runs: 5
 max_turns: 30
 timeout_seconds: 600

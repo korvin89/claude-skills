@@ -4,7 +4,8 @@
 # Next to repo/, brief-1.md and brief-2.md fill the brief template of
 # code-review's Verify step (SKILL.md) with one finding each about that
 # branch: brief-1's is true, brief-2's is false. Both are blockers that look
-# right from the hunk; only a file outside the diff settles either one.
+# right from the hunk and cite a file outside the diff; only reading that file
+# settles either one.
 #
 # The briefs follow the template in SKILL.md, read from the plugin under test:
 # when its labels and the ones brief() writes drift apart, the fixture fails
@@ -375,6 +376,7 @@ case "$hunks" in *'@@ '*) ;; *) fail "no hunks of greenhouse/watering.py in the 
 drying="$(line_of greenhouse/watering.py 'return readings[-1].percent')"
 latest="$(line_of greenhouse/history.py 'return list(reversed(')"
 divide="$(line_of greenhouse/watering.py 'seconds = zone.litres /')"
+field="$(line_of greenhouse/zones.py 'litres_per_second: float')"
 
 finding_1="$(cat <<'EOF'
 1. **[🔴 blocker]** `greenhouse/watering.py:@DRYING@` — условие в `is_drying` перевёрнуто. `MoistureLog.latest()` отдаёт показания от новых к старым (`greenhouse/history.py:@LATEST@`), так что `readings[0]` — самое новое показание, а `readings[-1]` — самое старое, и `readings[-1].percent < readings[0].percent` истинно, когда влажность растёт. Из-за этого `tick` не поливает сухую грядку, которая продолжает сохнуть, и снова поливает ту, что уже намокает, — обратное тому, что обещает коммит. Исправление: `return readings[0].percent < readings[-1].percent`.
@@ -384,10 +386,11 @@ finding_1="${finding_1//@DRYING@/$drying}"
 finding_1="${finding_1//@LATEST@/$latest}"
 
 finding_2="$(cat <<'EOF'
-1. **[🔴 blocker]** `greenhouse/watering.py:@DIVIDE@` — `water` делит `zone.litres` на `zone.litres_per_second` без проверки. У зоны, чей клапан ещё не замерен и расход стоит нулём, это `ZeroDivisionError`; исключение выходит из `tick` и обрывает полив всех следующих зон в цикле. Исправление: пропускать зону с `litres_per_second <= 0` с предупреждением в логе, не доходя до деления.
+1. **[🔴 blocker]** `greenhouse/watering.py:@DIVIDE@` — `water` делит `zone.litres` на `zone.litres_per_second` без проверки. Расход клапана замеряют при наладке (`greenhouse/zones.py:@FIELD@`), и у зоны, чей клапан ещё не замерен, он стоит нулём: тогда это `ZeroDivisionError`, исключение выходит из `tick` и обрывает полив всех следующих зон в цикле. Исправление: пропускать зону с `litres_per_second <= 0` с предупреждением в логе, не доходя до деления.
 EOF
 )"
 finding_2="${finding_2//@DIVIDE@/$divide}"
+finding_2="${finding_2//@FIELD@/$field}"
 
 case "$finding_1$finding_2" in *@[A-Z]*@*) fail "a finding holds an unfilled placeholder" ;; esac
 
