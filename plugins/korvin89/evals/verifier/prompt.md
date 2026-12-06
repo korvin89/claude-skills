@@ -14,7 +14,7 @@ description: >-
   `confirmed`, read from the verdict alone, so it says the finding was not
   refuted or left unclear, not that the critic read past the hunk;
   false-refuted — the false finding refuted on the check that rules it out,
-  with a line of zones.py or its test. Run it on its own with --ablation
+  citing that check or its test. Run it on its own with --ablation
   none: without the plugin there is no critic agent and the case means
   nothing.
 runs: 5
