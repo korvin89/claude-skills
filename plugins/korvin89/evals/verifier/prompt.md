@@ -9,14 +9,13 @@ description: >-
   Each finding cites a line of the file outside the diff, so a citation is
   no hint. The briefs fill the brief template of SKILL.md's Verify step and
   change with it: the fixture fails when the template's text changes, other
-  than inside a slot or by dropping one of its two conditional lines. Score
-  = both critics started; true-confirmed — the true finding came out
-  `confirmed`, read from the verdict alone, so it says the finding was not
-  refuted or left unclear, not that the critic read past the hunk;
-  false-refuted — the false finding refuted on the check that rules it out,
-  citing that check or its test. Run it on its own with --ablation
-  none: without the plugin there is no critic agent and the case means
-  nothing.
+  than inside a slot or by dropping one of its two conditional lines.
+  Score = spawned — at least two critics started; true-confirmed — the true
+  finding came out `confirmed`, read from the verdict alone, so it says the
+  finding was not refuted or left unclear, not that the critic read past the
+  hunk; false-refuted — the false finding refuted on the check that rules it
+  out, citing that check or its test. Run it on its own with --ablation none:
+  without the plugin there is no critic agent and the case means nothing.
 runs: 5
 max_turns: 30
 timeout_seconds: 600
