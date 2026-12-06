@@ -62,6 +62,29 @@ PR" or "review my changes".
    merged or closed, and re-reviews it when the author asks you again; see
    *After the submit*.
 
+## What the review does not raise
+
+A review that lists everything it notices buries what the change got wrong.
+In every mode, `--quick` too, the skill leaves these out at every severity,
+questions included:
+
+- problems that were there before the change: it reviews the lines the diff
+  adds or changes and what the change newly makes reachable;
+- what your linters, type checkers and CI already check, going by their
+  configuration in the repository: the tool reports it anyway;
+- rules silenced in the code with a suppression comment;
+- risks it cannot trace, in the code it read, to a concrete input and a
+  concrete wrong result;
+- pure style — another way to write the same behaviour — that no convention of
+  your repository backs.
+
+A claim about what the code does cites the `file:line` it was read at. A nit
+is raised only when it names the convention it rests on, as `path:line`: a
+rule in the conventions layer (see *Per-repo conventions layer*) or in a
+document of the repository. A tool's configuration does not count, since the
+tool reports what it is configured to check. A review has at most five nits,
+the ones that matter most.
+
 ## Working with the draft
 
 A typical PR run:
@@ -208,3 +231,14 @@ The skill reads it when present and folds it into the review: the generic
 rubric is the base, project conventions add to and override it, and on a direct
 conflict the project layer wins. A line `comment-language: en` (or `ru`, or any
 language name) in that file sets the repo's default comment language.
+
+A rule in the layer is a convention a nit can name, and a rule that asks for
+something *What the review does not raise* leaves out brings it back. Lines
+like these bring back style remarks, typos, and old problems in the functions
+a change edits:
+
+```markdown
+- Boolean names read as questions: `is_…`, `has_…`, `can_…`.
+- Typos in identifiers, comments and user-facing text are worth a nit.
+- Also raise problems that existed before the change in the functions it edits.
+```
