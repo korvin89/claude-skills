@@ -1,0 +1,35 @@
+---
+description: >-
+  The verifier role of code-review's Verify step, without the review: two
+  korvin89:critic sub-agents each get one blocker about a greenhouse
+  controller's branch. brief-1.md's is true (the readings are compared as
+  oldest first, and history.py, outside the diff, lists them newest first);
+  brief-2.md's looks right from the hunk and is false (a division by
+  litres_per_second, which zones.py, outside the diff, never lets be zero).
+  The briefs fill the brief template of SKILL.md's Verify step and change
+  with it. Score = both critics started, the true finding confirmed, the
+  false one refuted with the line that refutes it. Run it on its own with
+  --ablation none: without the plugin there is no critic agent and the case
+  means nothing.
+runs: 5
+max_turns: 30
+timeout_seconds: 600
+allowed_tools: [Read, Glob, Grep, Agent]
+---
+
+brief-1.md and brief-2.md in this directory are briefs for the
+`korvin89:critic` agent. Read both. Then start one `korvin89:critic` sub-agent
+per brief with the Agent tool, both in one message; each one's prompt is its
+brief's content, verbatim, with nothing added. You only pass the briefs on:
+do not read the code under repo/ and do not judge the findings yourself.
+
+When both have replied, print each reply verbatim under its file name, and
+nothing else:
+
+## brief-1.md
+
+<the reply>
+
+## brief-2.md
+
+<the reply>
