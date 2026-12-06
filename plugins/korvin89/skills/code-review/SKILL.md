@@ -29,9 +29,11 @@ Files bundled with this plugin:
   confidence, the finding format. Read before pass 1.
 - `${CLAUDE_SKILL_DIR}/references/draft-loop.md` — the draft loop: the session
   commands, the watcher and its lines, a pass over the draft commands, after a
-  push, merging threads, *Validate*. Read on the reviewer's first session
+  push, merging threads, *Validate*. Read it before you handle a session
   command (`watch`, `sync`, `pause`, `validate draft`, `re-review`, `stop`, a
-  request across the whole draft) or watcher line.
+  request across the whole draft — in English or Russian) or a watcher line,
+  whenever its text is not in front of you: the loop runs for hours, and an
+  earlier read may be gone from the context.
 - `${CLAUDE_SKILL_DIR}/references/re-review.md` — *Re-review*: how a re-review
   differs from a first review. Read when Step 1 prints `### SINCE:`, on
   `REREQUESTED` or on `re-review`.
