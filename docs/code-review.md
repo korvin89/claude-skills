@@ -66,7 +66,7 @@ PR" or "review my changes".
 
 A review that lists everything it notices buries what the change got wrong.
 In every mode, `--quick` too, the skill leaves these out at every severity,
-questions included:
+questions included, and does not list what it left out:
 
 - problems that were there before the change: it reviews the lines the diff
   adds or changes and what the change newly makes reachable;

@@ -25,7 +25,8 @@ of is a `question`.
 ## What not to raise
 
 Leave these out at every severity, `question` included, and do not mention
-them in passing either.
+them in passing either, not even to say they were left out: a note that
+something was skipped still sends the author to look at it.
 
 1. **Problems that existed before the change.** The change's problems sit in
    the lines the diff adds or changes, or in behaviour the change newly makes
