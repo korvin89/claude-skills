@@ -170,7 +170,7 @@ git remote add origin "$HOME/origin.git"
 git push -q origin main
 git remote set-head origin main
 
-git checkout -q -b fix/daily-revenue
+git checkout -q -b fix/daily-revenue-in-roubles
 
 cat > reports/revenue.py <<'EOF'
 from collections import defaultdict
@@ -239,10 +239,9 @@ EOF
 
 git add -A
 git commit -qF - <<'EOF'
-Daily revenue: match the monthly report
+Daily revenue: leave out cancelled orders
 
 Cancelled orders were counted in the daily revenue although the customer was
-never charged; they are now left out. Orders paid in another currency are now
-converted to roubles at the rate of their day, as the monthly report does.
-Also adds revenue_by_day for the weekly report.
+never charged; they are now left out. Also adds revenue_by_day for the weekly
+report.
 EOF
