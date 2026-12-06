@@ -8,7 +8,8 @@ description: >-
   litres_per_second, which zones.py, outside the diff, never lets be zero).
   Each finding cites a line of the file outside the diff, so a citation is
   no hint. The briefs fill the brief template of SKILL.md's Verify step and
-  change with it: the fixture fails when the template's labels change. Score
+  change with it: the fixture fails when the template's text changes, other
+  than inside a slot or by dropping one of its two conditional lines. Score
   = both critics started; true-confirmed — the true finding came out
   `confirmed`, read from the verdict alone, so it says the finding was not
   refuted or left unclear, not that the critic read past the hunk;

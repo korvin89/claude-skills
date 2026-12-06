@@ -8,8 +8,8 @@
 # settles either one.
 #
 # The briefs follow the template in SKILL.md, read from the plugin under test:
-# when its labels and the ones brief() writes drift apart, the fixture fails
-# instead of measuring a brief the skill no longer sends.
+# when its text, slots aside, and the text brief() writes drift apart, the
+# fixture fails instead of measuring a brief the skill no longer sends.
 set -euo pipefail
 export GIT_AUTHOR_NAME="Ines Moreau" GIT_AUTHOR_EMAIL="ines@example.com"
 export GIT_COMMITTER_NAME="Ines Moreau" GIT_COMMITTER_EMAIL="ines@example.com"
@@ -54,24 +54,22 @@ template="$(awk '
 ' "$skill/SKILL.md")"
 [ -n "$template" ] || drift
 
-# A label line starts with a capitalised phrase and a colon; the phrase is the
-# label. Every label of the template is written, in its order; the two
-# conditional ones may be left out.
-labels() { awk '/^[A-Z][^:<]*:/ { sub(/:.*/, ""); print }'; }
-written="$(role='<role>' repo='<code>' intent='<intent>' changed='<changed>' hunks='<diff>' \
-  && brief '<findings>' | labels)"
-want="$(printf '%s\n' "$template" | labels)"
-for optional in 'Asked for by the reviewer' 'Conventions layer'; do
-  case $'\n'"$written"$'\n' in
-    *$'\n'"$optional"$'\n'*) ;;
-    *) want="$(printf '%s\n' "$want" | grep -v -x -F -- "$optional" || true)" ;;
-  esac
-done
+# brief() writes the template's whole text: with every slot (and the role
+# path) reduced to <>, and the two conditional lines dropped together with the
+# blank line after each, the template equals brief() rendered with <> in every
+# slot.
+rel="$(printf '%s\n' "$template" | sed -n 's|^Your role: \${CLAUDE_SKILL_DIR}/\([^ ]*\) .*|\1|p')"
+[ -n "$rel" ] || drift
+want="$(printf '%s\n' "$template" | sed -e 's|^Your role: \${CLAUDE_SKILL_DIR}/[^ ]*|Your role: <>|' \
+  -e 's/<[^<>]*>/<>/g' | awk '
+  skip && /^$/ { skip = 0; next }
+  { skip = 0 }
+  /^(Asked for by the reviewer|Conventions layer):/ { skip = 1; next }
+  { print }')"
+written="$(role='<>' repo='<>' intent='<>' changed='<>' hunks='<>' && brief '<>')"
 [ "$want" = "$written" ] || drift
 
 # The role path is the template's, with the skill directory resolved.
-rel="$(printf '%s\n' "$template" | sed -n 's|^Your role: \${CLAUDE_SKILL_DIR}/\([^ ]*\) .*|\1|p')"
-[ -n "$rel" ] || drift
 role="$skill/$rel"
 [ -f "$role" ] || fail "no verifier role at $role"
 
