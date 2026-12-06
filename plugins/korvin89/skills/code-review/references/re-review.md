@@ -38,7 +38,10 @@ after all. It is the workflow of SKILL.md with these differences:
     author, in the comment language: what is still wrong, why, the fix
     (`draft.sh reply <pr> <thread-id> --finding`, which adds the marker). It
     is curated like a finding: `ai:` commands under it target it.
-- **Into the draft** (Step 7): the new findings with `add`, the replies with
+- **Verify** (Step 6) takes the new `blocker` and `should-fix` findings, not
+  the replies in threads: a reply follows up a point the reviewer has already
+  published, while Verify is for claims the review makes for the first time.
+- **Into the draft** (Step 8): the new findings with `add`, the replies with
   `reply`; both join the reviewer's draft or open one.
 - **Close** with *The closing message*: the full one when the reviewer started
   the run with the skill, the one line otherwise.

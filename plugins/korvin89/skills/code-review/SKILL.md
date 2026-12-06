@@ -37,9 +37,11 @@ Files bundled with this plugin:
 - `${CLAUDE_SKILL_DIR}/references/re-review.md` — *Re-review*: how a re-review
   differs from a first review. Read when Step 1 prints `### SINCE:`, on
   `REREQUESTED` or on `re-review`.
+- `${CLAUDE_SKILL_DIR}/references/verifier.md` — the role of the critics that
+  check findings in Step 6. You pass its path; the critics read it.
 - `${CLAUDE_SKILL_DIR}/scripts/collect-diff.sh` — collects the diff (Step 1).
 - `${CLAUDE_SKILL_DIR}/scripts/draft.sh` — reads and edits the reviewer's draft
-  review and follows the PR (Steps 3, 7, the draft loop, *Re-review*). Its
+  review and follows the PR (Steps 3, 8, the draft loop, *Re-review*). Its
   header documents the subcommands, the comment kinds, the guards and the
   watcher's lines.
 - `${CLAUDE_PLUGIN_ROOT}/skills/cleanup/scripts/cleanup.sh` — removes the
@@ -64,12 +66,14 @@ them `cmd`.
 - **Working language is Russian.** Everything you tell the reviewer in your own
   words — in the conversation and in your `🤖💬` replies in the draft — is
   Russian. The skill's fixed lines are English and printed word for word, only
-  the `<…>` filled in: *The closing message*, *Commands*, and in
+  the `<…>` filled in: *The closing message*, *Commands*, the
+  `Dropped on verification:` list (Step 6), and in
   `${CLAUDE_SKILL_DIR}/references/draft-loop.md` the pass report, the event
   lines and the last line of *Validate*.
 - **On a PR the session stays short.** The findings live in the draft; the
   session gets the fixed lines, errors, answers to the reviewer's questions,
-  and the findings that cannot go into the draft (files outside the diff).
+  the findings that cannot go into the draft (files outside the diff), and the
+  findings Verify dropped (Step 6).
 - **Comment language** is the language of the findings in the draft only.
   Resolved in Step 2.
 - **Style, everywhere** — the dump, the questions, the findings, the replies:
@@ -94,13 +98,13 @@ them `cmd`.
 
 | Argument | Effect |
 |---|---|
-| `<number>` / `#<number>` / `<pr-url>` | PR mode (needs `gh`): findings go into the reviewer's draft (Step 7 and the draft loop). Omitted → local mode: everything not yet in `origin/<default>` — the branch's commits, uncommitted changes and untracked files. |
-| `--quick` | Single pass, dump the findings, stop: no prompts, no second pass, no draft. |
+| `<number>` / `#<number>` / `<pr-url>` | PR mode (needs `gh`): findings go into the reviewer's draft (Step 8 and the draft loop). Omitted → local mode: everything not yet in `origin/<default>` — the branch's commits, uncommitted changes and untracked files. |
+| `--quick` | Single pass, dump the findings, stop: no prompts, no second pass, no Verify, no draft. |
 
 `--quick` is on only when the flag is in `$ARGUMENTS`. Nothing else turns it
 on, and nothing else skips the Step 2 prompt: not the environment, not a guess
 that the reviewer cannot answer. Without the flag the run is the full flow
-(Steps 2–7 and the draft loop), and the prompt is asked and waited for.
+(Steps 2–8 and the draft loop), and the prompt is asked and waited for.
 
 ## Step 1 — Collect
 
@@ -171,7 +175,8 @@ A hunk is not enough to judge a change.
   functions, the types involved, sibling modules, existing tests.
 - **Write the intent statement** — two or three sentences on what the change is
   for, from `### PR TITLE` / `### PR BODY` in PR mode, or from the branch name
-  and `git log` locally. It anchors pass 1 and briefs the second pass.
+  and `git log` locally. It anchors pass 1 and briefs the second pass and the
+  verifiers.
 - **`### EXISTING COMMENTS`** is what is already raised on the PR. A point made
   there is not a new finding; mention it only when you add something to it.
 - **The reviewer's draft** (PR mode). The reviewer may be reviewing in
@@ -194,7 +199,7 @@ A hunk is not enough to judge a change.
 
 Read `${CLAUDE_SKILL_DIR}/references/rubric.md` and work its passes in order
 over the context from Step 3, focus areas at elevated priority. Hold the
-findings until Step 6, or Step 7 on a PR.
+findings until Step 7, or Step 8 on a PR.
 
 ## Step 5 — Second pass (only if chosen in Step 2)
 
@@ -220,8 +225,76 @@ whole point.
   confidence `high`, append `✓✓ подтверждено обоими проходами`.
 - **Singletons**: keep, mark «только проход 1» / «только проход 2», and judge on
   the merits — a singleton is a signal, not a verdict.
+- **Nits**: at most five in the merged list, the ones that matter most. The
+  rubric's cap is for the review, and two passes can bring five each.
+- **In a re-review**: keep second-pass findings only on the delta, and none of
+  its nits, as for pass 1 (`${CLAUDE_SKILL_DIR}/references/re-review.md`). The
+  second pass gets the whole diff and does not read re-review.md.
 
-## Step 6 — Dump (`--quick` and local mode)
+## Step 6 — Verify (full flow)
+
+Skip under `--quick`, and in PR mode without `### WORKTREE:`: there the
+critics would read files that may not be the PR's, so the findings stay as
+they are.
+
+A `blocker` or `should-fix` that does not hold costs the author a fix that
+changes nothing and the review the reviewer's trust; a true one survives an
+attempt to refute it. So every `blocker` and `should-fix` of the list, `✓✓`
+included — two passes can share a misreading — goes to a `korvin89:critic`
+sub-agent that tries to refute it from the code. Questions and nits are not
+verified.
+
+Start one critic per finding, all in one message, so they run side by side.
+Beyond 8 findings, the findings of one file share a critic; while there are
+more than 8 such groups, merge the two smallest. Each finding still gets its
+own verdict.
+
+Each brief is this template with every `<…>` filled in. Nothing else of the
+review goes into it — no other findings, no notes from the passes: the critic
+judges the finding against the code alone.
+
+```
+Your role: ${CLAUDE_SKILL_DIR}/references/verifier.md — read it first.
+
+Code: <absolute path — ### WORKTREE: in PR mode, the repository root locally>
+Read and search only under this path: your working directory may be another
+checkout.
+
+Intent of the change: <the intent statement from Step 3>
+
+Conventions layer: <its absolute path; this line only when a finding rests on a rule in it>
+
+Findings:
+<N. the finding as written — tag, path:line, problem, why, fix — without the ✓✓ or «только проход» tail; one per finding given to this critic, numbered from 1>
+
+Diff:
+<for each changed file the findings name: its path, then its hunks copied from ### DIFF — from ### DELTA in a re-review that prints one; for a file under ### UNTRACKED FILES, "untracked: the whole file is new">
+```
+
+Each verdict changes the list:
+
+- `confirmed` — the finding stays as it is.
+- `refuted` — the finding is dropped and listed below.
+- `unclear` — the finding becomes a `❓ question` that asks for what the
+  critic said would settle it.
+
+A critic that fails, or gives a finding no verdict, leaves that finding as it
+was.
+
+Refuted findings are shown in the session, never in the draft: in local mode
+after the dump (Step 7), on a PR after *The closing message*. One line each,
+and nothing at all when none was refuted:
+
+```
+Dropped on verification:
+<path:line> — <why it does not hold, in Russian>
+```
+
+rubric.md's rule against mentioning what was left out covers the findings and
+the review's text, not this list: it is the check's own report, so the
+reviewer sees what the check removed and can catch a wrong refutation.
+
+## Step 7 — Dump (`--quick` and local mode)
 
 On a PR without `--quick` skip this step: the findings go into the draft, not
 into the session.
@@ -232,12 +305,13 @@ format and order. Open with `🤖 **AI generated**`.
 Style per the invariants: each finding states what is wrong, why it matters,
 and the fix. Uncertainty is expressed through `question` and the confidence
 axis, not through softened wording. When a real review found nothing worth
-raising, say so in one line.
+raising, say so in one line. In local mode the `Dropped on verification:`
+list (Step 6) follows.
 
 Under `--quick`, or outside PR mode, stop here (a `--quick` PR run removes its
 worktree first — see *Cleanup*).
 
-## Step 7 — Into the draft (PR mode)
+## Step 8 — Into the draft (PR mode)
 
 No approval step: the draft is visible only to the reviewer until they submit
 it, and curation happens there.
@@ -266,7 +340,9 @@ it, and curation happens there.
    `--head` only when there is no `### WORKTREE:`. Exit codes:
    - `8` — the PR head moved since Step 1 and nothing was added. Tell the
      reviewer, run Step 1 again (the worktree moves to the new head), check
-     every finding's line and text against the new code, then add.
+     every finding's line and text against the new code, then add. Step 6
+     does not run again: the findings were verified, and this check catches
+     what the push changed.
    - `1` after some `added` lines — part of the batch went in. Run `state` and
      add only the findings that are not there; never re-run the whole batch.
    - `5` — nothing to add.
@@ -279,8 +355,9 @@ still call you with `ai:` from their own comments.
 
 ### The closing message
 
-After a review, exactly this and nothing else — no findings, no counts;
-`<Commands>` is the block from *Commands*:
+After a review, exactly this — no findings, no counts — and after it only the
+two lists at the end of this section; `<Commands>` is the block from
+*Commands*:
 
 ```
 Review is in your draft: <pr>/files — submit it yourself.
@@ -301,7 +378,8 @@ Re-review is in your draft: <pr>/files — submit it yourself. Same commands; sa
 or `Re-review found nothing to add: <pr>/files`.
 
 When findings were skipped as outside the diff, append them in full, in the
-comment language, under the line `Not in the diff — for your summary:`.
+comment language, under the line `Not in the diff — for your summary:`. Then,
+in every form above, the `Dropped on verification:` list (Step 6).
 
 ### Commands
 
