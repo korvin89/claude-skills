@@ -154,7 +154,7 @@ in a single `AskUserQuestion` call**:
    (Step 3), else English. Pre-select it.
 3. **На что смотреть особенно** — `Нет` (default), `Корректность`, `Тесты`, or
    the reviewer types their own focus in the free-text field (a file, a module,
-   a risk: «таймзоны в billing»). Whatever they type is the focus areas.
+   a risk: «права доступа в admin/»). Whatever they type is the focus areas.
 
 Restate the resolved values in one Russian line and continue.
 
