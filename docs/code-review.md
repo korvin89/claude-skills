@@ -80,7 +80,8 @@ questions included, and does not list what it left out:
   concrete wrong result;
 - pure style — another way to write the same behaviour — that no convention of
   your repository backs. A name or a comment that says other than what the
-  code does, and dead code the change adds that no tool reports, are not
+  code does, and dead code the change adds that no tool reports (a branch
+  that earlier code already rules out, a helper nothing calls), are not
   style: they are raised as real problems, not as nits.
 
 A claim about what the code does cites the `file:line` it was read at. A nit
@@ -90,9 +91,11 @@ document of the repository. A tool's configuration does not count, since the
 tool reports what it is configured to check. A review has at most five nits,
 the ones that matter most.
 
-These limits are on what the review raises by itself. What you ask for — a
-focus area, `ai: write up`, a hypothesis to check, a retag to `nit` — is done
-as asked.
+These limits are on what the review raises by itself. What you ask for in the
+draft — `ai: write up`, a hypothesis to check, a retag to `nit` — is done as
+asked. A focus area sharpens attention and the limits hold inside it; only
+what the focus itself names comes back, such as old code in a module or
+naming.
 
 ## Working with the draft
 
