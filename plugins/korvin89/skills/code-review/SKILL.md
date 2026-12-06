@@ -266,12 +266,12 @@ another checkout. A file this brief names by its path is read where it is.
 
 Intent of the change: <### PR TITLE and ### PR BODY in PR mode, the branch name and commit messages locally; then the intent statement from Step 3>
 
-Asked for by the reviewer: <the focus area or the conventions-layer rule a finding rests on; this line only then>
+Asked for by the reviewer: <N: the focus area that names the old code finding N is about, or the conventions-layer rule that brings such problems back; one line per such finding, none otherwise>
 
 Conventions layer: <its absolute path; this line only when a finding rests on a rule in it>
 
 Changed files:
-<the paths under ### CHANGED FILES, then each path under ### UNTRACKED FILES marked "untracked, new">
+<each changed file with the new-side line ranges of its hunks, from the "@@ … +c,d @@" headers of ### DIFF — of ### DELTA in a re-review that prints one; then each path under ### UNTRACKED FILES marked "untracked, new">
 
 Findings:
 <N. the finding as written — tag, path:line, problem, why, fix — without its confidence and without the ✓✓ or «только проход» tail; one per finding given to this critic, numbered from 1>
@@ -287,6 +287,12 @@ Each verdict changes the list:
 - `refuted` — the finding is dropped and listed below.
 - `unclear` — the finding becomes a `❓ question` that asks for what the
   critic said would settle it.
+
+An `unclear` whose only open point is whether the change reaches the line is
+yours to settle from Step 1's diff (`### DELTA` in a re-review that prints
+one), not a question to the author, who would be asked what the diff already
+shows: it reaches — the finding stays as it was; it does not — the finding is
+dropped and listed below, with that reason.
 
 A critic that fails, or gives a finding no verdict, leaves that finding as it
 was. A `refuted` that cites no line counts as no verdict: the reviewer could
