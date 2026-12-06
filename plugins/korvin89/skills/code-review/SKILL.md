@@ -227,15 +227,16 @@ whole point.
   the merits — a singleton is a signal, not a verdict.
 - **Nits**: at most five in the merged list, the ones that matter most. The
   rubric's cap is for the review, and two passes can bring five each.
-- **In a re-review**: keep second-pass findings only on the delta, and none of
-  its nits, as for pass 1 (`${CLAUDE_SKILL_DIR}/references/re-review.md`). The
-  second pass gets the whole diff and does not read re-review.md.
+- **In a re-review**: keep second-pass findings only on the delta when Step 1
+  prints one, and none of its nits, as for pass 1
+  (`${CLAUDE_SKILL_DIR}/references/re-review.md`). The second pass gets the
+  whole diff and does not read re-review.md.
 
 ## Step 6 — Verify (full flow)
 
-Skip under `--quick`, and in PR mode without `### WORKTREE:`: there the
-critics would read files that may not be the PR's, so the findings stay as
-they are.
+Skip under `--quick`, and in PR mode without `### WORKTREE:` or with a note
+that `head/` was kept for its local changes: there the critics would read
+files that may not be the PR's, so the findings stay as they are.
 
 A `blocker` or `should-fix` that does not hold costs the author a fix that
 changes nothing and the review the reviewer's trust; a true one survives an
@@ -250,36 +251,46 @@ more than 8 such groups, merge the two smallest. Each finding still gets its
 own verdict.
 
 Each brief is this template with every `<…>` filled in. Nothing else of the
-review goes into it — no other findings, no notes from the passes: the critic
-judges the finding against the code alone.
+review goes into it — no other findings, no notes from the passes, no
+confidence, which carries their agreement: the critic judges the finding
+against the code alone. The intent goes in from its source as well as in your
+words: the critic cannot read the PR or the commits, and an intent you misread
+would test a finding against the same misreading.
 
 ```
 Your role: ${CLAUDE_SKILL_DIR}/references/verifier.md — read it first.
 
 Code: <absolute path — ### WORKTREE: in PR mode, the repository root locally>
-Read and search only under this path: your working directory may be another
-checkout.
+Read and search the code only under this path: your working directory may be
+another checkout. A file this brief names by its path is read where it is.
 
-Intent of the change: <the intent statement from Step 3>
+Intent of the change: <### PR TITLE and ### PR BODY in PR mode, the branch name and commit messages locally; then the intent statement from Step 3>
+
+Asked for by the reviewer: <the focus area or the conventions-layer rule a finding rests on; this line only then>
 
 Conventions layer: <its absolute path; this line only when a finding rests on a rule in it>
 
+Changed files:
+<the paths under ### CHANGED FILES, then each path under ### UNTRACKED FILES marked "untracked, new">
+
 Findings:
-<N. the finding as written — tag, path:line, problem, why, fix — without the ✓✓ or «только проход» tail; one per finding given to this critic, numbered from 1>
+<N. the finding as written — tag, path:line, problem, why, fix — without its confidence and without the ✓✓ or «только проход» tail; one per finding given to this critic, numbered from 1>
 
 Diff:
-<for each changed file the findings name: its path, then its hunks copied from ### DIFF — from ### DELTA in a re-review that prints one; for a file under ### UNTRACKED FILES, "untracked: the whole file is new">
+<for each changed file the findings name: its path, then its hunks copied from ### DIFF — from ### DELTA in a re-review that prints one; for an untracked file, "untracked: the whole file is new">
 ```
 
 Each verdict changes the list:
 
-- `confirmed` — the finding stays as it is.
+- `confirmed` — the finding stays; a detail the critic names as off (the
+  line, the example, the form of the failure) is corrected.
 - `refuted` — the finding is dropped and listed below.
 - `unclear` — the finding becomes a `❓ question` that asks for what the
   critic said would settle it.
 
 A critic that fails, or gives a finding no verdict, leaves that finding as it
-was.
+was. A `refuted` that cites no line counts as no verdict: the reviewer could
+not check it.
 
 Refuted findings are shown in the session, never in the draft: in local mode
 after the dump (Step 7), on a PR after *The closing message*. One line each,
@@ -287,7 +298,7 @@ and nothing at all when none was refuted:
 
 ```
 Dropped on verification:
-<path:line> — <why it does not hold, in Russian>
+<path:line> — <why it does not hold, in Russian, with the path:line the critic cited>
 ```
 
 rubric.md's rule against mentioning what was left out covers the findings and
@@ -305,8 +316,8 @@ format and order. Open with `🤖 **AI generated**`.
 Style per the invariants: each finding states what is wrong, why it matters,
 and the fix. Uncertainty is expressed through `question` and the confidence
 axis, not through softened wording. When a real review found nothing worth
-raising, say so in one line. In local mode the `Dropped on verification:`
-list (Step 6) follows.
+raising, say so in one line. When Verify (Step 6) refuted a finding, the
+`Dropped on verification:` list follows.
 
 Under `--quick`, or outside PR mode, stop here (a `--quick` PR run removes its
 worktree first — see *Cleanup*).
