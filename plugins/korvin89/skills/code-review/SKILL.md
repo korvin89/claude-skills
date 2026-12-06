@@ -266,7 +266,7 @@ another checkout. A file this brief names by its path is read where it is.
 
 Intent of the change: <### PR TITLE and ### PR BODY in PR mode, the branch name and commit messages locally; then the intent statement from Step 3>
 
-Asked for by the reviewer: <N: the focus area that names the old code finding N is about, or the conventions-layer rule that brings such problems back; one line per such finding, none otherwise>
+Asked for by the reviewer: <N: the focus area that names the old code finding N is about, or the conventions-layer rule that brings such problems back; one line per such finding, and no line at all when no finding rests on such a request>
 
 Conventions layer: <its absolute path; this line only when a finding rests on a rule in it>
 
