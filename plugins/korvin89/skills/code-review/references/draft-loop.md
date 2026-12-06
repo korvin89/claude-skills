@@ -6,7 +6,7 @@
 | «синк» · `sync` | run a pass now; a running watcher keeps running, none is armed |
 | «пауза» · `pause` | stop the watcher; the scratch stays, «следи» resumes |
 | «проверь драфт» · `validate draft` | validate the draft (*Validate*) |
-| «повторное ревью» · `re-review` | run a re-review now (*Re-review*, `references/re-review.md`); a running watcher keeps running |
+| «повторное ревью» · `re-review` | run a re-review now (*Re-review*, `<skill-dir>/references/re-review.md`); a running watcher keeps running |
 | «помощь» · `help` | print *Commands* (SKILL.md) |
 | «стоп» · `stop` | stop the watcher, clean up (*Cleanup*, SKILL.md), end the loop |
 | a request across the whole draft («убери все nit» · `drop all nits`, «переведи всё на en» · `translate all to en`) | apply it to every `ai` finding and report |
@@ -32,7 +32,7 @@ meanwhile; answer as usual, the watcher keeps running.
 | `ACTIONABLE <n>` | run a pass (below); arm again |
 | `PUSHED <sha> draft` | *After a push* (below); arm again |
 | `PUSHED <sha>` | `New commits on the PR: <sha7>.`; arm again |
-| `REREQUESTED` | `Review requested again: re-reviewing.`, then *Re-review* (`references/re-review.md`); arm again |
+| `REREQUESTED` | `Review requested again: re-reviewing.`, then *Re-review* (`<skill-dir>/references/re-review.md`); arm again |
 | `REPLIED <n> <url>` | `<n> new replies in your threads: <url>`; arm again |
 | `SUBMITTED <url>` | `Review submitted: <url>. Following the PR: new commits, replies, a new review request.`; arm again |
 | `DISCARDED following` | `Draft discarded. Following the PR.`; arm again |

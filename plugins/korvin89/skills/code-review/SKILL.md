@@ -46,11 +46,10 @@ Files bundled with this plugin:
   and configs on an artifact page, for a thread that asks for artifacts
   (the draft loop). Read only then.
 
-`<skill-dir>` in `references/` is `${CLAUDE_SKILL_DIR}` and `<plugin-root>`
-is `${CLAUDE_PLUGIN_ROOT}`: those paths are filled in only in this file and are
-not in the Bash environment, so in a command from `references/` write the path
-itself. `<pr>` below and in `references/` is the PR URL from `### TARGET:` —
-always the URL, never a bare
+`<skill-dir>` in `references/` is `${CLAUDE_SKILL_DIR}`: the path is filled in
+only in this file and is not in the Bash environment, so where a file in
+`references/` writes `<skill-dir>`, put the path in. `<pr>` below and in
+`references/` is the PR URL from `### TARGET:` — always the URL, never a bare
 number, which would resolve against whatever repository the current directory
 is in. `<scratch>` is the `### SCRATCH:` dir, `<head-sha>` the commit in
 `### WORKTREE:`. `ai:` stands for any
@@ -64,8 +63,8 @@ them `cmd`.
   words — in the conversation and in your `🤖💬` replies in the draft — is
   Russian. The skill's fixed lines are English and printed word for word, only
   the `<…>` filled in: *The closing message*, *Commands*, and in
-  `references/draft-loop.md` the pass report, the event lines and the last
-  line of *Validate*.
+  `${CLAUDE_SKILL_DIR}/references/draft-loop.md` the pass report, the event
+  lines and the last line of *Validate*.
 - **On a PR the session stays short.** The findings live in the draft; the
   session gets the fixed lines, errors, answers to the reviewer's questions,
   and the findings that cannot go into the draft (files outside the diff).
@@ -136,12 +135,13 @@ reviews → mention it once, in Step 2's message.
 
 `### SINCE:` means the reviewer has already reviewed the code of this PR (a
 bare thread reply does not count): the run is a re-review; read
-`references/re-review.md`.
+`${CLAUDE_SKILL_DIR}/references/re-review.md`.
 
 ## Step 2 — Configuration (one prompt)
 
 Skip under `--quick` (no second pass, no focus areas), and in a re-review
-started by the watcher or by `re-review` (`references/re-review.md`).
+started by the watcher or by `re-review`
+(`${CLAUDE_SKILL_DIR}/references/re-review.md`).
 
 Show the reviewer, in Russian, the mode and target, the changed files (count and
 the notable ones), the PR title or branch name, and the other reviews' scratch
@@ -271,9 +271,9 @@ it, and curation happens there.
 4. **Close** with *The closing message*.
 
 Then wait: nothing polls GitHub until the reviewer says `watch`. The draft
-loop (`references/draft-loop.md`) is driven by the session commands below,
-also when no finding went in — the reviewer can still call you with `ai:`
-from their own comments.
+loop (`${CLAUDE_SKILL_DIR}/references/draft-loop.md`) is driven by the
+session commands below, also when no finding went in — the reviewer can
+still call you with `ai:` from their own comments.
 
 ### The closing message
 

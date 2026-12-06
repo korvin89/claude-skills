@@ -31,7 +31,7 @@ after all. It is the workflow of SKILL.md with these differences:
   and the author's replies, then reply in it:
   - fixed → `🤖💬 Исправлено в <sha7>: <how, one line>.` (`draft.sh reply`);
     the reviewer resolves the thread, and *Validate*
-    (`references/draft-loop.md`) removes the note before Submit;
+    (`<skill-dir>/references/draft-loop.md`) removes the note before Submit;
   - the author argues to keep the code, and the argument holds →
     `🤖💬 Довод автора убедителен: <why>.`;
   - not fixed, fixed in part, or the argument does not hold → a reply to the
