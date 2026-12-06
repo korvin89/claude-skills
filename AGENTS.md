@@ -42,6 +42,12 @@ any branch with a PR into `main`. It takes effect on merge.
   lines it touches, in the same PR.
 - Scripts are tested against throwaway git repos and a `gh` shim on `PATH`;
   nothing touches a live PR.
+- `scripts/evals.sh` runs the eval suite in `plugins/korvin89/evals/`
+  (`claude plugin eval` with the flags every run needs; more flags pass
+  through, e.g. `--case quick-seeded --runs 1 --ablation none` while working
+  on one case). Run it with `--max-cost-usd` before and after a change to how
+  code-review reviews (rubric, steps, `--quick`), and at a release, and
+  compare `WITH` and `Δ` per case; the full suite costs about $7.
 - `hooks/hooks.json` runs in every session that has the plugin enabled, and
   inside its sub-agents; a hook in a skill's frontmatter does not reach
   sub-agents, and a plugin agent's own `hooks` are ignored. A hook there must
