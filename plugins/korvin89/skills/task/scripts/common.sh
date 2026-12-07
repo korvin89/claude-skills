@@ -5,16 +5,33 @@
 #   task.json    the task: source, repository, base branch, size, plan
 #                approval, check commands and its units (one per PR: slug,
 #                branch, worktree, PR URL, …), each with its steps (slug, stop,
-#                status, the commits it spans, review rounds, builder id)
+#                status, the commits it spans, builder id, and on a stop or
+#                the unit's last step the unit review that closes there:
+#                review {from, to, end, status}; `end` is HEAD when it closed,
+#                and the unit's next review starts at the previous review's
+#                end)
 #   brief.md     the task text as given or read from its source, the user's
 #                decisions, what was chosen without them, verified facts
 #   plan.md      the plan: size, units, steps
 #   ledger.json  handled and parked events, comment ids already seen, results
 #                of exclusive checks
 #   report-<unit>-<step>.md, report-<unit>-fix-<n>.md
-#                a builder's report on a step, or on a fix outside the steps
-#   review-<unit>-<step>.diff
+#                a builder's report on a step's current pass, or on a fix
+#                outside the steps
+#   report-<unit>-<step>.<n>.md
+#                a report of an earlier pass, retired by task.sh step build or
+#                review rework
+#   step-<unit>-<step>.diff
 #                the diff of a step's current pass (task.sh step diff)
+#   review-<unit>-<step>.diff, review-<unit>-<step>-<n>.diff
+#                the critics' diff of the unit review that closes at <step>,
+#                whole or in parts (task.sh review start)
+#   review-<unit>-<step>.md
+#                the main session's triage of that review: blockers
+#                confirmed, should-fix for the PR, what was refuted
+#   findings-<unit>-<step>.md
+#                what goes back to the builder of <step>, e.g. the review's
+#                confirmed blockers
 #   excl-<unit>-<check>.log, checks.log
 #                output of an exclusive check (excl.sh), of push.sh's checks
 #   lock         "<session id> <claude pid> <epoch>" of the session driving it

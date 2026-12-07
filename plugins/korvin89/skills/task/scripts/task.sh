@@ -27,7 +27,10 @@
 #                                a PR needs none)
 #   task.sh step add <key> <unit> <step> [--stop]
 #                                add a step to a unit, in build order; --stop:
-#                                after it, show the result and wait for the user
+#                                after it, show the result and wait for the
+#                                user. Refused while a review of the unit is
+#                                open or in rework: the plan change waits for
+#                                it to close
 #   task.sh step drop <key> <unit> <step>
 #                                remove a step nobody has started (a changed
 #                                plan)
@@ -36,43 +39,77 @@
 #                                first call records where the step begins
 #                                (`base`: for a unit's first step the merge base
 #                                with origin/<base>, else HEAD). On an attested
-#                                step it reopens it: rework starts at HEAD with
-#                                a fresh count of review rounds
+#                                step it reopens it: rework starts at HEAD.
+#                                Every call retires the builder's report of the
+#                                step to report-<unit>-<step>.<n>.md (n = 1, 2,
+#                                … the first free one), so the report in
+#                                `steps` is about the current pass only
 #   task.sh step agent <key> <unit> <step> <id>
 #                                record the builder sub-agent to continue for
 #                                this step; changes nothing else
 #   task.sh step diff <key> <unit> <step>
 #                                write what the builder committed in this pass
 #                                (`from`..HEAD; a base merge inside it shows too)
-#                                to <scratch>/review-<unit>-<step>.diff and
-#                                print the path
-#   task.sh step review <key> <unit> <step>
-#                                a critics' round begins: `diff`, and count the
-#                                round. With two rounds spent the diff is still
-#                                written, exit 8
+#                                to <scratch>/step-<unit>-<step>.diff and print
+#                                the path
 #   task.sh step attest <key> <unit> <step>
 #                                the main session read the diff and vouches for
 #                                it: the step is done at HEAD. It needs commits,
 #                                except on a reopened step whose rework turned
 #                                out to need none
 #   task.sh step release <key> <unit> <step>
-#                                the user saw a --stop step and let work go on
+#                                the user saw a --stop step and let work go on;
+#                                refused while the review due at it is not done
+#   task.sh review start <key> <unit>
+#                                begin, or begin again, the review that `next`
+#                                names (review <step>); needs a clean worktree.
+#                                It covers `from` — the previous review's `end`:
+#                                of the last step before <step> that is a stop
+#                                or has a review done (a stop released on 0.8.0
+#                                has no review: its head); with none, the base
+#                                of the unit's first step — to HEAD (`to`): the
+#                                diff (two dots, as step diff) without lockfiles
+#                                (*.lock, package-lock.json, npm-shrinkwrap.json,
+#                                pnpm-lock.yaml, in any directory). Up to 1200
+#                                lines it is <scratch>/review-<unit>-<step>.diff;
+#                                longer, parts review-<unit>-<step>-<n>.diff
+#                                (n from 1) cut between files, each at most 1200
+#                                lines, except one file longer than that, which
+#                                is a part of its own. The files of an earlier
+#                                start of this review are removed first. Prints
+#                                the path of each file, one per line; the
+#                                review is `open`. Refused when no review is
+#                                due, and when this one is in `rework` (its fix
+#                                is in: close it, or take the blocker still
+#                                open to the user)
+#   task.sh review rework <key> <unit>
+#                                the open review goes to `rework`, and its step
+#                                is reopened as step build reopens it (the
+#                                report retired too). Once per review: then
+#                                exit 8
+#   task.sh review done <key> <unit>
+#                                close the review in `open` or `rework`: needs
+#                                its step attested and the main session's
+#                                triage, <scratch>/review-<unit>-<step>.md.
+#                                Records `end` = HEAD: the next review of the
+#                                unit starts there
 #   task.sh steps <key>          JSON, one entry per unit with its steps (plus
 #                                commits in the current pass, and whether the
-#                                builder's report exists) and `next`:
-#                                "wait <unit>" (its parent has not merged),
-#                                "create" (no worktree yet), "build <step>",
-#                                "review <step>" (critics or attestation),
-#                                "stop <step>" (waits for the user), "push"
-#                                (every step attested, no PR), "follow" (a PR),
-#                                "none" (a unit without steps: an adopted PR),
-#                                "done". Resume reads it
+#                                builder's report of this pass exists) and
+#                                `next`, over the steps in order: "wait <unit>"
+#                                (its parent has not merged), "create" (no
+#                                worktree yet), "build <step>" (to build or to
+#                                attest), "review <step>" (the review due at
+#                                it), "stop <step>" (waits for the user); after
+#                                the last step "push" (no PR yet), "follow" (a
+#                                PR), "none" (a unit without steps: an adopted
+#                                PR); "done". Resume reads it
 #   task.sh put <key> <name>     write stdin to <scratch>/<name> and print the
-#                                path: how the plan, findings for a builder, a
-#                                PR block or a builder's report reach the
-#                                scratch (the guard lets a quoted heredoc into
-#                                this command through unread). Not the
-#                                registry's own files
+#                                path: how the plan, a review's triage, findings
+#                                for a builder, a PR block or a builder's report
+#                                reach the scratch (the guard lets a quoted
+#                                heredoc into this command through unread). Not
+#                                the registry's own files
 #   task.sh decision <key> [--chosen] [<file>]
 #                                append a dated entry (the file, or stdin) to
 #                                brief.md under "## Decisions — the user's", or
@@ -93,14 +130,25 @@
 # on exact tokens: the branch is the key or starts with "<key>-"; a body links
 # the issue as "#N" or by URL, or names the tracker key as a word.
 #
-# Exit codes: 0 ok · 2 not a git repo · 3 gh missing · 4 bad usage · 6 jq missing
-#             · 7 a step command refused (the message says why) · 8 no review
-#             round left · 9 the task is driven by another session
+# Reviews: critics review a unit, not each step — before its push and at each
+# stop. A review is recorded on the step it closes at, a stop or the unit's
+# last step: `review: {from, to, end, status}`, status open → rework → done;
+# `end` is where a done review left the unit, and the next review starts at
+# the previous review's end: a later rework of that step moves its `head`, not
+# the `end`. A review is due at a step that is attested, is the unit's last
+# step or a stop not yet released, and whose review is not done, in a unit
+# with no PR. Tasks started on 0.8.0: a step in status `review` reads as
+# building, `rounds` is ignored.
+#
+# Exit codes: 0 ok · 1 git error · 2 not a git repo · 3 gh missing · 4 bad usage
+#             · 6 jq missing · 7 a step or review command refused (the message
+#             says why) · 8 the review has had its rework round · 9 the task
+#             is driven by another session
 
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
 
-usage() { die 4 "Usage: task.sh resolve|init|list|show|checks|unit|size|approve|step|steps|put|decision|park|unpark|seen|activate|deactivate … (see the header)"; }
+usage() { die 4 "Usage: task.sh resolve|init|list|show|checks|unit|size|approve|step|review|steps|put|decision|park|unpark|seen|activate|deactivate … (see the header)"; }
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die 2 "Not inside a git repository."
 [ $# -ge 1 ] || usage
 cmd="$1"; shift
@@ -123,6 +171,81 @@ candidates() {
       | jq -R -c --arg k "$key" '(. | ascii_downcase) as $b
           | select($b == $k or ($b | startswith($k + "-"))) | {kind: "branch", branch: .}' || true
   } | jq -s -c 'unique_by(.url // .branch)'
+}
+
+# NEXT_JQ — jq definitions: `nxt($units)` on a unit is its `next` (see steps);
+# `st` is a step's status, with 0.8.0's `review` read as building.
+NEXT_JQ='
+  def st: if .status == "review" then "building" else .status end;
+  def due($u; $i): $u.pr == null and st == "done" and (.review.status // null) != "done"
+    and ($i == ($u.steps | length) - 1 or (.stop and .released == null));
+  def nxt($units): . as $u
+    | if .status == "done" then "done"
+      elif .worktree == null and .after != null and any($units[]; .slug == $u.after and .status != "done") then "wait \(.after)"
+      elif .worktree == null then "create"
+      else ((.steps // []) as $s
+            | [range(0; $s | length) as $i | $s[$i]
+               | if st == "planned" or st == "building" then "build \(.slug)"
+                 elif due($u; $i) then "review \(.slug)"
+                 elif .stop and .released == null then "stop \(.slug)"
+                 else empty end] | first)
+           // (if (.steps // []) | length == 0 then "none" elif .pr == null then "push" else "follow" end)
+      end;'
+
+# The step and review commands share these. They read key, dir, unit, step,
+# u and s (the unit's and the step's index in task.json), st (the step's
+# status) and wt.
+clean() { [ -z "$(git -C "$wt" status --porcelain)" ] || die 7 "$wt has uncommitted changes: the builder commits its work first."; }
+
+# reopen — a builder takes the step up again (step build, review rework): the
+# report it wrote so far is retired to the first free
+# report-<unit>-<step>.<n>.md, an attested step starts a new pass at HEAD, and
+# the step is building.
+reopen() {
+  local r="$dir/report-$unit-$step" n=1
+  if [ -e "$r.md" ]; then
+    while [ -e "$r.$n.md" ]; do n=$((n + 1)); done
+    mv "$r.md" "$r.$n.md"
+  fi
+  if [ "$st" = done ]; then
+    task_set "$key" ".units[$u].steps[$s].from = \$h" --arg h "$(git -C "$wt" rev-parse HEAD)"
+  fi
+  task_set "$key" ".units[$u].steps[$s].status = \"building\""
+}
+
+# review_diff <from> <to> — the critics' diff of the review at the step,
+# whole or in parts (see review start); prints the path of each file.
+review_diff() {
+  local p="$dir/review-$unit-$step" f n tmp
+  rm -f "$p.diff"
+  for f in "$p"-*.diff; do
+    n="${f#"$p"-}"; n="${n%.diff}"
+    case "$n" in ""|*[!0-9]*) ;; *) rm -f "$f" ;; esac
+  done
+  tmp="$(mktemp "$p.XXXXXX")"
+  if ! git -C "$wt" diff --no-ext-diff --no-color "$1" "$2" -- \
+         ':(exclude,glob)**/*.lock' ':(exclude,glob)**/package-lock.json' \
+         ':(exclude,glob)**/npm-shrinkwrap.json' ':(exclude,glob)**/pnpm-lock.yaml' > "$tmp"; then
+    rm -f "$tmp"; die 1 "Could not diff $1..$2 in $wt."
+  fi
+  if [ "$(wc -l < "$tmp")" -le 1200 ]; then
+    mv "$tmp" "$p.diff"; printf '%s\n' "$p.diff"; return 0
+  fi
+  # A part takes whole files while they fit; a file that alone exceeds the
+  # limit is a part of its own.
+  awk -v max=1200 -v p="$p" '
+    function part(  i) {
+      if (len == 0) return
+      if (cur > 0 && cur + len > max) { close(out); n++; cur = 0 }
+      if (cur == 0) { out = p "-" n ".diff"; print out }
+      for (i = 1; i <= len; i++) print buf[i] > out
+      cur += len; len = 0
+    }
+    BEGIN { n = 1 }
+    /^diff --git / { part() }
+    { buf[++len] = $0 }
+    END { part(); close(out) }' "$tmp"
+  rm -f "$tmp"
 }
 
 case "$cmd" in
@@ -273,21 +396,19 @@ case "$cmd" in
       st="$(task_get "$key" ".units[$u].steps[$s].status")"
       case "$verb" in drop|agent) ;; *) { [ -n "$wt" ] && [ -d "$wt" ]; } || die 7 "Unit $unit has no worktree yet: wt.sh create $key $unit." ;; esac
     fi
-    clean() { [ -z "$(git -C "$wt" status --porcelain)" ] || die 7 "$wt has uncommitted changes: the builder commits its work first."; }
-    write_diff() {
-      local from; from="$(task_get "$key" ".units[$u].steps[$s].from // empty")"
-      [ -n "$from" ] || die 7 "Step $step has not been started (task.sh step build)."
-      git -C "$wt" diff "$from" HEAD > "$dir/review-$unit-$step.diff"
-      printf '%s\n' "$dir/review-$unit-$step.diff"
-    }
     task_lock "$key"
     case "$verb" in
       add)
         stop=false
         case "${1:-}" in --stop) stop=true ;; "") ;; *) usage ;; esac
         [ -z "$s" ] || die 4 "Step $step already exists in unit $unit."
+        # An added step makes the step under review no longer the unit's last:
+        # a second review could then open while this one is under way, and
+        # review rework and done act on the first they find by index.
+        ! jq -e ".units[$u].steps // [] | any(.[]; .review.status == \"open\" or .review.status == \"rework\")" "$file" >/dev/null \
+          || die 7 "A review of $unit is open or in rework: the plan change waits for it to close (task.sh review done)."
         task_set "$key" ".units[$u].steps = ((.units[$u].steps // []) + [{slug: \$s, stop: (\$stop == \"true\"), status: \"planned\",
-                          base: null, from: null, head: null, rounds: 0, builder: null, released: null}])" \
+                          base: null, from: null, head: null, builder: null, released: null, review: null}])" \
           --arg s "$step" --arg stop "$stop" ;;
       drop)
         [ "$st" = planned ] || die 7 "Step $step is $st: only a step nobody has started is dropped."
@@ -298,32 +419,26 @@ case "$cmd" in
       build)
         [ $# -eq 0 ] || usage
         jq -e '.approved != null' "$file" >/dev/null || die 7 "The plan of $key is not approved; no code before that (task.sh approve)."
+        # A step in `review` (0.8.0) is being built too.
         jq -e --arg s "$step" ".units[$u].steps | all(.[]; .slug == \$s or .status == \"planned\" or .status == \"done\")" "$file" >/dev/null \
-          || die 7 "Another step of $unit is being built or reviewed; a unit works one step at a time."
+          || die 7 "Another step of $unit is being built; a unit works one step at a time."
         jq -e ".units[$u].steps[:$s] | all(.[]; .status == \"done\" and ((.stop | not) or .released != null))" "$file" >/dev/null \
           || die 7 "A step before $step is not attested, or its stop is not released by the user."
-        head="$(git -C "$wt" rev-parse HEAD)"
-        case "$st" in
-          planned)
-            start="$head"
-            if [ "$s" = 0 ]; then
-              start="$(git -C "$wt" merge-base HEAD "origin/$(task_get "$key" .base)" 2>/dev/null || printf '%s' "$head")"
-            fi
-            task_set "$key" ".units[$u].steps[$s] |= (.base = \$b | .from = \$b)" --arg b "$start" ;;
-          done)
-            task_set "$key" ".units[$u].steps[$s] |= (.from = \$h | .rounds = 0)" --arg h "$head" ;;
-        esac
-        task_set "$key" ".units[$u].steps[$s].status = \"building\"" ;;
+        if [ "$st" = planned ]; then
+          start="$(git -C "$wt" rev-parse HEAD)"
+          if [ "$s" = 0 ]; then
+            start="$(git -C "$wt" merge-base HEAD "origin/$(task_get "$key" .base)" 2>/dev/null || printf '%s' "$start")"
+          fi
+          task_set "$key" ".units[$u].steps[$s] |= (.base = \$b | .from = \$b)" --arg b "$start"
+        fi
+        reopen ;;
       diff)
-        write_diff ;;
-      review)
-        case "$st" in building|review) ;; *) die 7 "Step $step is $st: nothing to review (task.sh step build first)." ;; esac
-        clean
-        write_diff
-        [ "$(task_get "$key" ".units[$u].steps[$s].rounds")" -lt 2 ] \
-          || die 8 "Step $step has had its two review rounds: attest it, and keep what is left for the report."
-        task_set "$key" ".units[$u].steps[$s] |= (.status = \"review\" | .rounds += 1)" ;;
+        from="$(task_get "$key" ".units[$u].steps[$s].from // empty")"
+        [ -n "$from" ] || die 7 "Step $step has not been started (task.sh step build)."
+        git -C "$wt" diff "$from" HEAD > "$dir/step-$unit-$step.diff"
+        printf '%s\n' "$dir/step-$unit-$step.diff" ;;
       attest)
+        # `review`: a step of a task started on 0.8.0, read as building.
         case "$st" in building|review) ;; *) die 7 "Step $step is $st: nothing to attest." ;; esac
         clean
         from="$(task_get "$key" ".units[$u].steps[$s].from")"
@@ -335,8 +450,68 @@ case "$cmd" in
       release)
         jq -e ".units[$u].steps[$s] | .status == \"done\" and .stop" "$file" >/dev/null \
           || die 7 "Step $step is not an attested stop: nothing to release."
+        jq -e ".units[$u].pr != null or .units[$u].steps[$s].review.status == \"done\"" "$file" >/dev/null \
+          || die 7 "The review of $unit at $step is not done: it comes before the stop is shown and released (task.sh review start, review done)."
         task_set "$key" ".units[$u].steps[$s].released = \$d" --arg d "$(date +%Y-%m-%d)" ;;
       *) usage ;;
+    esac ;;
+
+  review)
+    [ $# -eq 3 ] || usage
+    verb="$1"; key="$2"; unit="$3"
+    case "$unit" in ""|*[!a-z0-9-]*) die 4 "A unit slug is lower-case letters, digits and dashes: $unit" ;; esac
+    dir="$(task_dir "$key")"; file="$dir/task.json"
+    [ -f "$file" ] || die 4 "No task $key in this repository."
+    u="$(task_get "$key" "[.units[].slug] | index(\"$unit\") // empty")"
+    [ -n "$u" ] || die 4 "No unit $unit in task $key."
+    wt="$(task_get "$key" ".units[$u].worktree // empty")"
+    case "$verb" in start|rework|done) ;; *) usage ;; esac
+    { [ -n "$wt" ] && [ -d "$wt" ]; } || die 7 "Unit $unit has no worktree yet: wt.sh create $key $unit."
+    task_lock "$key"
+    # The review at hand: for start the one `next` names; else the one under way
+    # (a unit has at most one: a stop is released only once its review is done,
+    # and no step is added while one is under way).
+    case "$verb" in
+      start)
+        next="$(jq -r "$NEXT_JQ .units as \$units | .units[$u] | nxt(\$units)" "$file")"
+        case "$next" in "review "*) ;; *) die 7 "No review is due in unit $unit: next is \"$next\"." ;; esac
+        s="$(task_get "$key" "[.units[$u].steps[].slug] | index(\"${next#review }\")")" ;;
+      rework)
+        s="$(task_get "$key" "[(.units[$u].steps // [])[] | .review.status] | index(\"open\") // empty")"
+        if [ -z "$s" ]; then
+          jq -e ".units[$u].steps // [] | any(.[]; .review.status == \"rework\")" "$file" >/dev/null \
+            && die 8 "The review of $unit has had its rework round: check the fix by its delta, then close the review (task.sh review done) or take the blocker still open to the user."
+          die 7 "No review of $unit is open (task.sh review start)."
+        fi ;;
+      done)
+        s="$(task_get "$key" "[(.units[$u].steps // [])[] | .review.status | . == \"open\" or . == \"rework\"] | index(true) // empty")"
+        [ -n "$s" ] || die 7 "No review of $unit is under way: nothing to close (task.sh review start)." ;;
+    esac
+    step="$(task_get "$key" ".units[$u].steps[$s].slug")"
+    st="$(task_get "$key" ".units[$u].steps[$s].status")"
+    case "$verb" in
+      start)
+        [ "$(task_get "$key" ".units[$u].steps[$s].review.status // empty")" != rework ] \
+          || die 7 "The review of $unit at $step has had its rework round and the fix is attested: close it (task.sh review done), or take the blocker still open to the user."
+        clean
+        # The previous review's end: of the last earlier step that is a stop or
+        # has a review done (a last step after which the plan added steps). A
+        # later rework of that step moves its head, not the end; a stop
+        # released on 0.8.0 has no review, its head then.
+        from="$(task_get "$key" ".units[$u].steps as \$t | ([\$t[:$s][] | select(.stop or .review.status == \"done\")] | last) as \$p
+                               | (if \$p == null then \$t[0].base else (\$p.review.end // \$p.head) end) // empty")"
+        [ -n "$from" ] || die 7 "Unit $unit has no recorded start to review from."
+        to="$(git -C "$wt" rev-parse HEAD)"
+        review_diff "$from" "$to"
+        task_set "$key" ".units[$u].steps[$s].review = {from: \$f, to: \$t, status: \"open\"}" --arg f "$from" --arg t "$to" ;;
+      rework)
+        task_set "$key" ".units[$u].steps[$s].review.status = \"rework\""
+        reopen ;;
+      done)
+        [ "$st" = done ] || die 7 "Step $step is being built: attest it before the review closes (task.sh step attest)."
+        [ -s "$dir/review-$unit-$step.md" ] \
+          || die 7 "No triage of this review: put it into $dir/review-$unit-$step.md first (task.sh put $key review-$unit-$step.md)."
+        task_set "$key" ".units[$u].steps[$s].review |= (.status = \"done\" | .end = \$e)" --arg e "$(git -C "$wt" rev-parse HEAD)" ;;
     esac ;;
 
   steps)
@@ -352,22 +527,11 @@ case "$cmd" in
           r=false; [ -f "$dir/report-$unit-$step.md" ] && r=true
           jq -n -c --arg k "$unit/$step" --argjson n "$n" --argjson r "$r" '{key: $k, commits: $n, report: $r}'
         done | jq -s -c 'map({(.key): {commits, report}}) | add // {}')"
-    jq --argjson x "$extra" '
-      def nxt($units): . as $u
-        | if .status == "done" then "done"
-          elif .worktree == null and .after != null and any($units[]; .slug == $u.after and .status != "done") then "wait \(.after)"
-          elif .worktree == null then "create"
-          else ([(.steps // [])[]
-                 | if .status == "planned" or .status == "building" then "build \(.slug)"
-                   elif .status == "review" then "review \(.slug)"
-                   elif .stop and .released == null then "stop \(.slug)"
-                   else empty end] | first)
-               // (if (.steps // []) | length == 0 then "none" elif .pr == null then "push" else "follow" end)
-          end;
+    jq --argjson x "$extra" "$NEXT_JQ"'
       .units as $units
       | {key, size: (.size // null), approved: (.approved // null),
          units: [.units[] | . as $u
-                 | .steps = [(.steps // [])[] | . + ($x["\($u.slug)/\(.slug)"] // {})]
+                 | .steps = [(.steps // [])[] | . + ($x["\($u.slug)/\(.slug)"] // {}) | .status = st]
                  | .next = ($u | nxt($units))]}' "$dir/task.json" ;;
 
   put)
