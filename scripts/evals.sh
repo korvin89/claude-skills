@@ -3,8 +3,12 @@
 # evals.sh — run the korvin89 eval suite (plugins/korvin89/evals) with
 # `claude plugin eval`. Run from anywhere; extra arguments go to the command.
 #
-#   scripts/evals.sh --max-cost-usd 15                  # the whole suite, both arms
+#   scripts/evals.sh --case 'quick-*' --max-cost-usd 9        # the review cases, both arms
+#   scripts/evals.sh --case verifier --ablation none --max-cost-usd 3
 #   scripts/evals.sh --case quick-clean --runs 1 --ablation none
+#
+# The verifier case starts the plugin's critic agent, so it means nothing
+# without the plugin: run it on its own, with --ablation none.
 #
 # Fixed flags: --scaffold (each case builds its fixture repo), --allow-tools Bash
 # (code-review runs its scripts), --trust-plugin (a run started without a

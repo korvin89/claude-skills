@@ -6,7 +6,9 @@ An interactive, curation-first code review. It collects the diff itself, reads
 the full surrounding context of each changed file, reviews in ordered passes
 (intent → correctness → architecture → tests → readability → nits) with a
 severity and a confidence per finding, and optionally runs an independent second
-pass in a sub-agent. On a PR the findings go straight into **your GitHub draft
+pass in a sub-agent. Outside `--quick` an independent verifier then tries to
+refute each blocker and should-fix from the code, and what it refutes is
+dropped. On a PR the findings go straight into **your GitHub draft
 review**: curation happens there, and the review is submitted only by you.
 After the submit it can follow the PR and re-review what changed when the
 author asks again. The conversation is in Russian, the skill's fixed messages
@@ -15,21 +17,24 @@ style is fixed everywhere — dump, questions, comments: dry, businesslike, no
 slang, no praise or grading of the reviewed code.
 
 The workflow itself is in
-[SKILL.md](../plugins/korvin89/skills/code-review/SKILL.md); the review rules are
-in [references/rubric.md](../plugins/korvin89/skills/code-review/references/rubric.md).
+[SKILL.md](../plugins/korvin89/skills/code-review/SKILL.md), with the draft
+loop in [references/draft-loop.md](../plugins/korvin89/skills/code-review/references/draft-loop.md)
+and the re-review in [references/re-review.md](../plugins/korvin89/skills/code-review/references/re-review.md);
+the review rules are in [references/rubric.md](../plugins/korvin89/skills/code-review/references/rubric.md),
+the verifier's role in [references/verifier.md](../plugins/korvin89/skills/code-review/references/verifier.md).
 
 ## Usage
 
 ```text
 /korvin89:code-review                 # review your local changes: everything not yet in origin/<default>
 /korvin89:code-review 1234            # review PR #1234 into your draft review (needs gh and jq 1.6+)
-/korvin89:code-review --quick         # single pass, dump findings, no questions, no draft
+/korvin89:code-review --quick         # single pass, dump findings, no questions, no verifier, no draft
 ```
 
 | Argument | What it does |
 |---|---|
 | `[pr-number \| #number \| pr-url]` | Review that PR; findings go into your draft review. Omit it → your local changes: the branch's commits since `origin/<default>`, uncommitted changes and untracked files. |
-| `--quick` | Skip the interactive flow: single pass, dump the findings, stop. |
+| `--quick` | Skip the interactive flow: single pass, no verifier, dump the findings, stop. |
 
 On a PR the skill reads the code at the PR's head, not in your checkout: it
 fetches the head from the git remote that points at the PR's repository into a
@@ -46,21 +51,71 @@ PR" or "review my changes".
 ## The flow
 
 1. **Config** — one prompt with the three questions above.
-2. **Dump** — outside a PR and under `--quick`: every finding is listed in the
+2. **Verify** — not under `--quick`: each blocker and should-fix goes to an
+   independent, read-only critic sub-agent that tries to refute it from the
+   code. A confirmed finding stays; one it cannot settle becomes a question
+   about what would settle it — unless the only open point is whether the
+   change reaches that code, which the skill settles from the diff; a refuted
+   one is dropped. The dropped ones are listed in the session, never in the
+   draft, under `Dropped on verification:` with the reason and the lines it
+   rests on — after the dump, or on a PR after the closing message — so you
+   can catch a wrong refutation. A finding on old code you asked for — with a
+   focus area that names that code, or a rule of the conventions layer that
+   brings old problems back — is not dropped for being older than the
+   change. The step is skipped on a PR whose head could not be checked out,
+   or whose checkout in the scratch dir was kept at an older commit for its
+   local changes.
+3. **Dump** — outside a PR and under `--quick`: every finding is listed in the
    session in Russian, numbered, with a severity (🔴 `blocker` / 🟠
    `should-fix` / 🔵 `nit` / ❓ `question`) and a confidence, and the run ends.
-3. **Draft** — on a PR every finding becomes a thread in your pending review,
+4. **Draft** — on a PR every finding becomes a thread in your pending review,
    opened with `🤖 AI generated`, and the session gets only a link to the PR's
    files and the list of commands. If you have already started a draft (you
    can review in parallel), the findings join it, and points your own comments
    already make are left out. Findings in files outside the diff are listed in
    the session for your summary.
-4. **Loop** — once you say `watch` in the session, it watches the draft in the
+5. **Loop** — once you say `watch` in the session, it watches the draft in the
    background and edits it on your commands until you press **Submit** in
    GitHub; see *Working with the draft*.
-5. **Follow** — after the submit the same watcher follows the PR until it is
+6. **Follow** — after the submit the same watcher follows the PR until it is
    merged or closed, and re-reviews it when the author asks you again; see
    *After the submit*.
+
+## What the review does not raise
+
+A review that lists everything it notices buries what the change got wrong.
+In every mode, `--quick` too, the skill leaves these out at every severity,
+questions included, and does not list what it left out (the one list of what
+was left out is the verifier's `Dropped on verification:`, see *The flow*):
+
+- problems that were there before the change, in code it neither touches nor
+  newly makes reachable. What the change leaves undone — its stated intent,
+  tests for its new behaviour — is still raised;
+- what your linters, type checkers and CI already report, going by their
+  configuration in the repository: the tool reports it anyway. A wrong result
+  the line produces is still raised;
+- rules silenced in the code with a suppression comment. A defect of its own
+  on that line is still raised;
+- risks it cannot trace, in the code it read, to a concrete input and a
+  concrete wrong result;
+- pure style — another way to write the same behaviour — that no convention of
+  your repository backs. A name or a comment that says other than what the
+  code does, and dead code the change adds that no tool reports (a branch
+  that earlier code already rules out, a helper nothing calls), are not
+  style: they are raised as real problems, not as nits.
+
+A claim about what the code does cites the `file:line` it was read at. A nit
+is raised only when it names the convention it rests on, as `path:line`: a
+rule in the conventions layer (see *Per-repo conventions layer*) or in a
+document of the repository. A tool's configuration does not count, since the
+tool reports what it is configured to check. A review has at most five nits,
+the ones that matter most.
+
+These limits are on what the review raises by itself. What you ask for in the
+draft — `ai: write up`, a hypothesis to check, a retag to `nit` — is done as
+asked. A focus area sharpens attention and the limits hold inside it; only
+what the focus itself names comes back, such as old code in a module or
+naming.
 
 ## Working with the draft
 
@@ -157,7 +212,9 @@ When the author asks for your review again — or you say `re-review`, or run
 after your last review (a bare reply in a thread does not count), plus your
 open threads. The result is a new draft:
 
-- findings on the new code, as usual;
+- findings on the new code, as usual, but no new nits: the author has been
+  through one round already, and more nits would drag the PR out without
+  changing what the code does;
 - in a thread the author fixed, or argued convincingly about: a `🤖💬` note
   for you; resolve the thread, and `validate draft` removes the note before
   Submit once you confirm;
@@ -208,3 +265,14 @@ The skill reads it when present and folds it into the review: the generic
 rubric is the base, project conventions add to and override it, and on a direct
 conflict the project layer wins. A line `comment-language: en` (or `ru`, or any
 language name) in that file sets the repo's default comment language.
+
+A rule in the layer is a convention a nit can name, and a rule that asks for
+something *What the review does not raise* leaves out brings it back. Lines
+like these bring back style remarks, typos, and old problems in the functions
+a change edits:
+
+```markdown
+- Boolean names read as questions: `is_…`, `has_…`, `can_…`.
+- Typos in identifiers, comments and user-facing text are worth a nit.
+- Also raise problems that existed before the change in the functions it edits.
+```
