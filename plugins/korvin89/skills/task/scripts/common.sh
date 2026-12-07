@@ -1,6 +1,6 @@
 # common.sh — task state shared by the task scripts. Source it after
-# `set -euo pipefail`; it sources the plugin's lib/gh.sh and journal.sh as
-# well.
+# `set -euo pipefail`; it sources the plugin's lib/gh.sh, journal.sh and
+# session.sh as well.
 #
 # A task keeps its state in <git-common-dir>/code-review/task-<key>/:
 #   task.json    the task: source, repository, base branch, size, plan
@@ -38,6 +38,9 @@
 #   lock         "<session id> <claude pid> <epoch>" of the session driving it;
 #                the epoch is when that session took the lock, kept while it
 #                holds it
+#   active       the id of the session the task is active in (task.sh
+#                activate): the guard enforces the task's rules there. It
+#                follows the session when it moves (guard.sh, task_lock)
 #   watch-task.pid
 #   journal.log  one line per hand-off of work (journal.sh): who handed what
 #                to whom, from which session; task.sh journal reads it
@@ -56,10 +59,22 @@
 #   task_of <path>            "<key>\t<unit index>" of the unit whose worktree
 #                             holds <path>, or nothing
 #   task_lock <key>           take the task's lock for this Claude session
-#                             (CLAUDE_CODE_SESSION_ID); exit 9 when another
-#                             session holds it and its Claude process (CLAUDE_PID)
-#                             is still alive. The same session keeps the
-#                             lock's epoch
+#                             (CLAUDE_CODE_SESSION_ID). Exit 9 only when
+#                             another session holds it, its Claude process
+#                             (CLAUDE_PID) is alive, `active` names it (it
+#                             drives the task) and this session does not
+#                             continue it (session.sh). Taken otherwise: the
+#                             holder is this session or this Claude process
+#                             (/clear keeps the pid), this session continues
+#                             it (moved to the background), it is gone, or it
+#                             does not drive the task (a design session, a
+#                             paused task). The same session keeps the lock's
+#                             epoch. Taken from another session, the lock
+#                             brings `active` along when it named the holder;
+#                             unless `active` already named this session (the
+#                             guard moved it and told), the move gets a
+#                             journal line and one line on stderr, which asks
+#                             to re-arm the watcher when one was armed
 #   task_driver <key>         the lock's holder as JSON — session, pid, alive
 #                             (its process), drives (`active` names it), since
 #                             (when it took the lock, local time) — or null
@@ -70,6 +85,7 @@
 TASK_LIB="$(CDPATH='' cd -P -- "$(dirname "${BASH_SOURCE[0]}")/../../../lib" && pwd)"
 . "$TASK_LIB/gh.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/journal.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/session.sh"
 
 task_main() {
   git worktree list --porcelain | awk '/^worktree / { print substr($0, 10); exit }'
@@ -127,21 +143,41 @@ task_of() {
 }
 
 task_lock() {
-  local file holder="" pid="" epoch="" me line
-  file="$(task_dir "$1")/lock"
-  me="${CLAUDE_CODE_SESSION_ID:-shell-$PPID}"
-  if [ -f "$file" ]; then
-    read -r holder pid epoch _ < "$file" || true
-    # Another session, alive. The same Claude process (e.g. after /clear gave it
-    # a new session id) is still us.
-    if [ "$holder" != "$me" ] && [ -n "$pid" ] && [ "$pid" != "${CLAUDE_PID:-$PPID}" ] && kill -0 "$pid" 2>/dev/null; then
-      die 9 "Task $1 is driven by another Claude session (pid $pid). Finish it there, or close that session."
+  local dir file holder="" pid="" epoch="" me mypid active="" why="" line tmp msg
+  dir="$(task_dir "$1")"; file="$dir/lock"
+  me="${CLAUDE_CODE_SESSION_ID:-shell-$PPID}"; mypid="${CLAUDE_PID:-$PPID}"
+  if [ -f "$file" ]; then read -r holder pid epoch _ < "$file" || true; fi
+  if [ -f "$dir/active" ]; then read -r active < "$dir/active" || true; fi
+  # Another session holds it. When `active` names this session already, the
+  # guard moved the task here and told it: the lock only follows. Otherwise
+  # find why the task may move here; a live driver this session does not
+  # continue keeps it.
+  if [ -n "$holder" ] && [ "$holder" != "$me" ] && [ "$active" != "$me" ]; then
+    if [ -n "$pid" ] && [ "$pid" = "$mypid" ]; then why="same process"
+    elif session_continues "$me" "$holder"; then why=continued
+    elif [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then why="holder gone"
+    elif [ "$active" != "$holder" ]; then why="holder not driving"
+    else
+      die 9 "Task $1 is driven by another live Claude session, $holder (pid $pid). Finish it there or close that session; follow.sh status $1 reads it from here."
     fi
   fi
   # The holder keeps its epoch: status's `since` is when it took the task.
   [ "$holder" = "$me" ] && [ -n "$epoch" ] || epoch="$(date +%s)"
-  line="$me ${CLAUDE_PID:-$PPID} $epoch"
+  line="$me $mypid $epoch"
   [ "$(cat "$file" 2>/dev/null)" = "$line" ] || printf '%s\n' "$line" > "$file"
+  [ -n "$why" ] || return 0
+  # The task moved here: `active` comes along when it named the holder, so the
+  # guard keeps enforcing in the session that drives the task now.
+  if [ -n "$active" ] && [ "$active" = "$holder" ]; then
+    tmp="$(mktemp "$dir/active.XXXXXX")"
+    printf '%s\n' "$me" > "$tmp" && mv "$tmp" "$dir/active"
+  fi
+  task_journal "$1" - "session $(journal_session "$holder") → session $(journal_session "$me")" "task moved here ($why)"
+  msg="Task $1 moved to this session from $(journal_session "$holder") ($why)."
+  # A watcher armed before the move is a background command of the old session.
+  [ ! -f "$dir/watch-task.pid" ] \
+    || msg="$msg The watcher armed before the move belongs to the old session: re-arm it with follow.sh watch $1, which replaces it."
+  err "$msg"
 }
 
 task_driver() {

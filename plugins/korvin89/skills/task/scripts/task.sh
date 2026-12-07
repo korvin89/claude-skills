@@ -176,7 +176,8 @@
 # Exit codes: 0 ok · 1 git error · 2 not a git repo · 3 gh missing · 4 bad usage
 #             · 6 jq missing · 7 a step or review command refused (the message
 #             says why) · 8 the review has had its rework round · 9 the task
-#             is driven by another session
+#             is driven by another live session, one this session does not
+#             continue (task_lock in common.sh)
 
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
