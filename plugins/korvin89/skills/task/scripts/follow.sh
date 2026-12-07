@@ -31,7 +31,8 @@
 #   user            never by itself: the user's word, then task.sh unpark
 # Park ids: ci:<pr>:<check>, conflict:<pr>, a trigger's comment id; and with
 # the lift `user`: question:<unit>:<step>, stop:<unit>:<step>,
-# check:<unit>:<name>. Those wait in `parked` of the status and wake nothing.
+# review:<unit>:<step>, check:<unit>:<name>. Those wait in `parked` of the
+# status and wake nothing.
 #
 # Exit codes: 0 ok · 1 GitHub error · 4 bad usage · 9 the task is driven by
 #             another session
