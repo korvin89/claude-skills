@@ -1,0 +1,26 @@
+# Exclusive checks
+
+Some checks cannot run beside others and cannot hide in `push.sh`: they open
+the application's window, spend money, or need a resource the user may be
+using. The repository declares them under `## Exclusive checks` in AGENTS.md
+of the base branch (format: the header of `excl.sh`). You run them — never a
+builder — one at a time, and judge by the output and the exit code.
+
+- **After attesting a step:** `excl.sh due <wt> <step>`; for each check not
+  `passed`, `excl.sh run <wt> <name>` (add `--away` when the user is away).
+  - Exit 0: passed; the log path is printed.
+  - Exit 10: failed. Read the log: a finding for the step whose paths the
+    check covers (`steps` in `due`). *Rework* (SKILL.md) with the log, then
+    run it again.
+  - Exit 12: the resource is busy, or another exclusive check is running on
+    this machine; exit 13: it spends money and the user is away. Either way
+    the check piles up, and the steps go on.
+- **The batch** — after the *Unit review* (SKILL.md) at a stop, and before
+  the push: `excl.sh due <wt>` for the whole unit; run every check not
+  `passed`. For those whose resource is busy, ask the user once to free it —
+  one question naming all of them, not one after every step. A busy resource
+  is freed by the user's word and nothing else: never close their
+  application or kill their process.
+- **Still not run at the PR:** `task.sh park <key> check:<unit>:<name> user
+  "<command>"`, and the PR block (SKILL.md, Step 2.9) lists it as not run,
+  with the command.

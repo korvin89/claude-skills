@@ -228,8 +228,7 @@ commits: they do not wait for a merge on GitHub.
 
 A unit starts when it has no `after`, or its parent has merged. Work one unit
 at a time unless the units are independent and the user asked for parallel
-work; inside a unit the registry allows one step at a time. `task.sh steps
-<key>` says what is next for each unit.
+work. `task.sh steps <key>` says what is next for each unit.
 
 **Worktree** (once per unit). `wt.sh create <key> <unit>` prints `<wt>`. Then
 run `wt.sh bootstrap <wt>`: it installs dependencies and runs the repository's
@@ -237,7 +236,6 @@ worktree setup. For `env-candidate` lines, ask once which files to copy, then
 `wt.sh copy-env <wt> <path>…`.
 
 Then, for each step in order:
-
 1. **Builder.** `task.sh step build <key> <unit> <step>`, then spawn a fresh
    `korvin89:builder` for the step, described `builder: <unit>/<step>` (the
    Agent `description`, which `/tasks` lists), with a brief of paths:
@@ -278,13 +276,13 @@ Then, for each step in order:
    the builder first. A mismatch goes back as findings; then read the new
    diff. When it is what was decided: `task.sh step attest <key> <unit> <step>`.
 4. **Review**, when `next` is now `review <step>`: *Unit review*.
-5. **Exclusive checks** of the step (*Exclusive checks* below); at a stop or
-   the last step, in the batch after the review.
+5. **Exclusive checks** of the step (`references/exclusive-checks.md`); at a
+   stop or the last step, in the batch after the review.
 6. **Stop**, when the step has one (*Stops* below).
 
 **After the last step** (`next` is `push`):
 
-7. **Exclusive checks**, the batch for the whole unit.
+7. **Exclusive checks**, the batch for the whole unit (the same file).
 8. **Push.** `push.sh <wt>`.
    - Exit 10: a check failed: a finding for the step whose files it concerns
      (the last one when unclear). *Rework* with `<scratch>/checks.log`, then
@@ -305,7 +303,7 @@ Then, for each step in order:
      - Testing:
        - what the checks cover;
        - exclusive checks: which ran and what they saw; which did not run,
-         each with its command;
+         each with its command (`references/exclusive-checks.md`);
        - what the builders chose alone: "Chosen alone" of every report of
          the unit, retired `report-<unit>-<step>.<n>.md` included;
        - what nobody verified and what needs the user's eyes, as
@@ -328,7 +326,6 @@ Critics read a unit, not each step: the next step often changes a step's
 code, and decisions span the steps. `next` is `review <step>` once a stop or
 the unit's last step is attested; the review comes before that point's
 exclusive checks batch, which a rework would invalidate.
-
 1. `task.sh review start <key> <unit>` prints the diff since the previous
    review: one path, or one per part.
 2. **Critics**, in one message: a `korvin89:critic` described `conformance:
@@ -363,8 +360,7 @@ exclusive checks batch, which a rework would invalidate.
    that missed it with the finding in hand will likely miss it again. Show
    the blocker (path:line, how it fails), what the rework changed (commits)
    and why it still fails (file:line in the delta); ask (`AskUserQuestion`):
-   - «Ещё раунд» — *Rework* (`step build`) with the user's hint, then check
-     the delta again;
+   - «Ещё раунд» — *Rework* with the user's hint; then check the delta again;
    - «Открыть draft PR, блокер в описании» (at a stop: «Дальше, блокер в
      описании PR») — `🔴 blocker · path:line — …` into the triage for the
      PR, `review done`, and on;
@@ -373,18 +369,16 @@ exclusive checks batch, which a rework would invalidate.
      what they changed since the step's head, `review done`.
 
    The user away: park it the same way; independent units go on. While a
-   review is under way, `task.sh step add` is refused: a plan change waits
-   for it to close.
+   review is under way, a plan change waits: `task.sh step add` is refused.
 
 ### Rework
 
 A step that is already attested goes back to its builder when a remark at a
 stop changes it, an exclusive check fails, or `push.sh` fails a check: put
-what to fix into a file in `<scratch>`, run `task.sh step build <key> <unit>
-<step>` (it reopens the step; its diff now starts at the rework), pass the
-file to the builder (*Continuing a builder*), and attest again (Step 2.3),
-with no critics. A rework that turned out to need no change (a flaky check)
-is attested as it is.
+what to fix into a file in `<scratch>`, run `task.sh step build` (it reopens
+the step; its diff now starts at the rework), pass the file to the builder
+(*Continuing a builder*), and attest again (Step 2.3), with no critics. A
+rework that turned out to need no change (a flaky check) is attested as it is.
 
 ### Stops
 
@@ -392,7 +386,7 @@ A step marked «Stop after» in the plan is where the next steps build on
 something the user has to see — how an interface looks, a format, a public
 API — and redoing it later is expensive; the user approved them with the
 plan. `next` is `stop <step>` once such a step is attested and reviewed:
-1. run the exclusive checks that have piled up (the batch);
+1. run the batch of exclusive checks (`references/exclusive-checks.md`);
 2. show in Russian what is done and how to look at it, locally in `<wt>`:
    commands before clicks. Nothing is pushed and no PR is opened before the
    unit's last step;
@@ -408,27 +402,9 @@ look at>"`. That unit waits; independent units go on.
 
 ### Exclusive checks
 
-Some checks cannot run beside others and cannot hide in `push.sh`: they open
-the application's window, spend money, or need a resource the user may be
-using. The repository declares them under `## Exclusive checks` in AGENTS.md
-of the base branch (format: the header of `excl.sh`). You run them — never a
-builder — one at a time, and judge by the output and the exit code.
-
-- **After attesting a step:** `excl.sh due <wt> <step>`; for each check not
-  `passed`, `excl.sh run <wt> <name>` (add `--away` when the user is away).
-  - Exit 0: passed; the log path is printed.
-  - Exit 10: failed. Read the log: a finding for the step whose paths the
-    check covers (`steps` in `due`). *Rework* with the log, then run it again.
-  - Exit 12: the resource is busy, or another exclusive check is running on
-    this machine; exit 13: it spends money and the user is away. Either way
-    the check piles up, and the steps go on.
-- **The batch** — after the review at a stop, and before the push: `excl.sh
-  due <wt>` for the whole unit; run every check not `passed`. For those whose
-  resource is busy, ask the user once to free it — one question naming all
-  of them, not one after every step. A busy resource is freed by the user's
-  word and nothing else: never close their application or kill their process.
-- **Still not run at the PR:** `task.sh park <key> check:<unit>:<name> user
-  "<command>"`, and the PR block lists it as not run, with the command.
+When AGENTS.md of the base branch declares `## Exclusive checks`, read
+`${CLAUDE_SKILL_DIR}/references/exclusive-checks.md`: how you run them after
+a step, in the batch, and what is still not run at the PR.
 
 ## Step 3 — Follow the PRs (on the user's command)
 
@@ -572,24 +548,5 @@ GitHub) and continue where reality stands. `task.sh activate <key>` first.
 
 ## Leaving it in the background
 
-The skill's own tool grant lasts one turn; it reaches the builders started in
-that turn, and no further. On first use, tell the user once that an unattended
-run needs, in `~/.claude/settings.json` or the project's
-`.claude/settings.local.json`:
-- the task scripts allowed — the installed path carries the plugin version,
-  so the pattern must not pin it;
-- the worktrees dir as an additional working directory, because it lies
-  outside the project;
-- for the builders, which inherit the session's rules and get nothing from
-  the plugin: edits in the worktrees dir, `git -C` there, and the
-  repository's check commands. A builder that still needs a permission asks
-  in the main session, by name.
-
-```json
-{ "permissions": {
-    "allow": ["Bash(bash *skills/task/scripts/*)",
-              "Edit(//<parent>/<repo>.worktrees/**)",
-              "Bash(git -C <parent>/<repo>.worktrees/*)",
-              "Bash(<a check command>*)"],
-    "additionalDirectories": ["<parent>/<repo>.worktrees"] } }
-```
+On first use, read `${CLAUDE_SKILL_DIR}/references/background.md`: the
+permissions an unattended run needs, which you tell the user once.
