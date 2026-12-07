@@ -6,9 +6,10 @@ The author-side companion to [`code-review`](code-review.md): you are the
 **author** of the PR. It takes one of your tasks to a merged PR as an
 orchestrator: the session that talks to you writes no code. It hands each step
 of the plan to a builder sub-agent and reads each step's diff itself, has two
-critics in two roles review the PR at each stop and before it is pushed, opens
-a **draft** PR, and follows review comments and CI until the merge. You decide
-what changes: it only acts on your word. User-invoked only:
+critics in two roles review what was built since the previous review at each
+stop and before the push, opens a **draft** PR, and follows review comments
+and CI until the merge. You decide what changes: it only acts on your word.
+User-invoked only:
 
 ```text
 /korvin89:task ABC-123              # a tracker task, read through the tracker skill your session has
@@ -74,7 +75,7 @@ decisions, or more than one step — it says so and offers
 |---|---|---|
 | `/korvin89:design ABC-123` | reads the code; two independent evaluators assess the area and test your intentions; facts are verified | the summary: where the evaluators disagree with you and with each other, with advice on each point; the open decisions |
 | decide | brief; a plan of several PRs with steps and stops; the plan critic | «Утвердить план?» — with the size and the stops |
-| approve, then `/korvin89:task <key>` | the first PR, step by step; at a stop, the critics review what is built so far | at a **stop**: a blocker still there after the fix round; what is built and how to look at it; your word to go on |
+| approve, then `/korvin89:task <key>` | the first PR, step by step; at a stop, the critics review what was built since the previous review | at a **stop**: a blocker still there after the fix round; what is built and how to look at it; your word to go on |
 | "go on", or a remark | the remark is recorded with its date and goes to the builder; the remaining steps; the critics on what was built since the stop; exclusive checks; the draft PR | a blocker still there after the fix round; freeing a resource an exclusive check needs (asked once) |
 | `watch`; move the PR out of draft; merge | after the merge the next PR of the plan starts from the fresh base | each PR's review, as above |
 
@@ -100,11 +101,11 @@ decisions, or more than one step — it says so and offers
      test that would fail without the code. A check the report shows failed
      or not run, or anything the builder left undone, goes back to it first.
      Only then is the step marked done.
-3. **Review.** Critics read the PR as a whole, not each step: the next step
-   often changes the code of the one before, and your decisions span the
-   steps. Before the PR is pushed — and at each stop, over what was built
-   since the previous review — two read-only critics review its diff, each in
-   its own role:
+3. **Review.** Critics read several steps together, not each step: the next
+   step often changes the code of the one before, and your decisions span the
+   steps. Before the PR is pushed and at each stop, two read-only critics
+   review what was built since the previous review (the whole PR when it has
+   no stop), each in its own role:
    - **conformance** — the diff against your decisions in the brief, the
      steps' acceptance criteria and what each step leaves out. A check
      silenced to get green (a suppression comment, a change to test or lint
@@ -257,7 +258,7 @@ How they run:
 |---|---|
 | `watch` | start following review comments and CI (nothing polls GitHub until you say it) |
 | `sync` | handle what is there now, once |
-| `status` | the task at a glance: steps, reviews and what is next, exclusive checks, PRs, CI, triggers, threads waiting for you, manual steps, and what waits for your word — a question, a stop, a blocker the fix round left |
+| `status` | the task at a glance: steps, reviews and what is next, exclusive checks, PRs, CI, triggers, threads waiting for you, manual steps, and what waits for your word — a question, a stop, a blocker the fix round left, an exclusive check not run at the PR |
 | `pause` | stop following and lift the edit guard, e.g. to work in your own checkout |
 | `stop` | stop following; nothing is deleted |
 
