@@ -1,0 +1,77 @@
+# Follow the PRs
+
+Step 3 of SKILL.md goes on here: what each watcher line asks of you, a fix
+after the PR is open, a pass over its threads, and CI. Steps and sections
+named without a file are SKILL.md's.
+
+| Watcher line | You do, then arm the watcher again |
+|---|---|
+| `MERGED <pr>` | Step 4 |
+| `CLOSED <pr>` | tell the user; ask what happens to units that depend on it |
+| `READY <pr>` | note it: CI now runs in full on that PR |
+| `CONFLICTS <pr>` | `base.sh merge <wt>`; exit 11 lists the conflicts. Resolve only those where one side is right for the whole file (lockfiles, generated files): `git -C <wt> checkout --theirs/--ours -- <path>`, `git -C <wt> add <path>`, then `base.sh continue <wt>` and `push.sh <wt>`. That is not writing code. Anything that needs lines merged by hand: `base.sh abort <wt>`, `task.sh park <key> conflict:<pr> head:<sha> "<why>"`, and ask the user |
+| `CI_FAILED <pr> <checks>` | per check, see *CI* below |
+| `CI_DONE <pr>` | every check that ran passed. Nothing pending in its discussion or manual steps → «PR готов, выводи из draft»; name the skipped checks (`summary.skipped`), which run once it is ready. Otherwise say what is left |
+| `COMMENTS <pr> <n>` | run a pass |
+| `AUTH …` / `ERROR …` / no line | relay it in one line; «следи» resumes. Don't re-arm |
+
+**A fix outside the steps.** After the PR is open — and on an adopted PR
+always — a code change answers a trigger and belongs to no step:
+1. put the trigger into `fix-<n>.md` — `<n>` is the comment id, or the
+   check's name with every character outside `A-Za-z0-9._-` turned into `_`:
+   the comment's text and the instruction after `valid`, or the failed check
+   and its log; and the trailer the commits must carry;
+2. spawn a `korvin89:builder` described `builder: <unit>/fix-<n>`, with the
+   usual brief but `fix: <scratch>/fix-<n>.md` for the step, a report command
+   putting `report-<unit>-fix-<n>.md`, and no `plan:` on an adopted PR;
+3. read what it committed — `git -C <wt> log` and `git -C <wt> diff` over
+   `<remote>/<branch>..HEAD` — against the trigger, and check the trailer is
+   there. A mismatch goes back to the same builder;
+4. `push.sh <wt>`.
+
+**A pass.** Run `threads.sh scan <wt>` for each unit with an open PR:
+- **`valid`** — a fix: what the reviewer asked, refined by the instruction
+  after `valid`, with `Addresses: <id>`. The thread stays open: the reviewer
+  closes it. When the `valid` is `pending`, tell the user it is still in their
+  draft and must be submitted for the reviewer to see it.
+- **`commands`** — do what is asked:
+  - code → a fix with `Addresses: <id>`. When it fixes an item of the
+    block's "not fixed" section, mark the item "fixed in <sha>" in
+    `pr-<unit>.md` and run `pr.sh block <wt> <that file>`;
+  - a reply to a reviewer → `threads.sh reply` (a draft the user submits);
+  - a question to you → answer in the session.
+
+  Then run `task.sh seen` for the commands that needed no code.
+- **`bots`**:
+  - agree → a fix with `Addresses: <root id>`, then
+    `threads.sh resolve <wt> <thread>`;
+  - disagree → `threads.sh reply` with the reasoning (a draft), then
+    `task.sh seen` the root id.
+- **`waiting`** — list them for the user («ждут твоего вердикта»). Touch
+  nothing.
+- **`info`** — summarize what is new, then `task.sh seen` it.
+- **`pending` > 0** — remind the user to submit their draft review.
+
+Every reply to a reviewer is a draft from `threads.sh reply`. You never publish
+one.
+
+A trigger you cannot act on now (a rung-5 question while the user is away)
+is parked so it stops waking you: `task.sh park <key> <id> comment:<mine>
+"<question>"`, with `mine` from the scan. It comes back as soon as the user
+writes anything on the PR.
+
+**CI.** For each failed check:
+1. Read `ci.sh log <wt> <check>` and classify:
+   - **real failure** → a fix with `CI-fix: <check>`. Once `ci.sh fixes`
+     reaches 3, `task.sh park <key> ci:<pr>:<check> head:<sha> "<why>"` and
+     tell the user;
+   - **flake** → `ci.sh rerun <wt> <check>`. If it refuses (2 reruns already,
+     or not an Actions check), treat it as real;
+   - **base broken** (the same check fails on the base branch: `gh run list
+     --branch <base>`) → `task.sh park <key> ci:<pr>:<check> base:<base>
+     "<why>"`, `<base>` being `base` from `ci.sh state`. It wakes when the base
+     moves on GitHub; then `base.sh merge`;
+   - **passes locally** → `base.sh merge <wt>`, `push.sh <wt>`, and classify
+     again.
+2. Never "fix" CI by changing workflows, config or tests to pass (see
+   Never).

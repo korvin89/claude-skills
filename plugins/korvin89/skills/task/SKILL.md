@@ -159,7 +159,7 @@ Otherwise run `task.sh resolve '<input>'` and branch on `kind`:
      `valid`s and commands from before. List them and ask which to act on;
      `task.sh seen` the rest, so old history is not replayed.
   6. Go to Step 3. An adopted PR has no plan and no steps: every change to it
-     is a fix (*A fix outside the steps*).
+     is a fix (*A fix outside the steps* in `references/follow.md`).
 - **`issue`, `tracker`, `text`**:
   - When `candidates` is not empty, ask whether one of them is this task
     already: adopt its PR (as above) or start fresh.
@@ -286,7 +286,8 @@ Then, for each step in order:
    - Exit 10: a check failed — *Rework*, with `<scratch>/checks.log`, of the
      step whose files it concerns (the last one when unclear); push again.
    - Exit 11: the PR branch moved and merging it conflicts (`CONFLICT <path>`
-     lines): resolve it as in Step 3, `base.sh continue <wt>`, push again.
+     lines): resolve it as the `CONFLICTS` line of `references/follow.md`
+     says, `base.sh continue <wt>`, push again.
    - Exit 12: rejected (a race) — run it again; exit 4: no checks — Step 1.3.
    - Exit 13: a step or the unit's review not done, or a stop not released.
    - Exit 7: uncommitted changes — the builder left them: back to it.
@@ -422,77 +423,9 @@ a step, in the batch, and those still not run at the PR.
 task, and don't check on it between wake-ups. Stop it with the task-stop tool,
 or with `kill "$(cat <scratch>/watch-task.pid)"`.
 
-| Watcher line | You do, then arm the watcher again |
-|---|---|
-| `MERGED <pr>` | Step 4 |
-| `CLOSED <pr>` | tell the user; ask what happens to units that depend on it |
-| `READY <pr>` | note it: CI now runs in full on that PR |
-| `CONFLICTS <pr>` | `base.sh merge <wt>`; exit 11 lists the conflicts. Resolve only those where one side is right for the whole file (lockfiles, generated files): `git -C <wt> checkout --theirs/--ours -- <path>`, `git -C <wt> add <path>`, then `base.sh continue <wt>` and `push.sh <wt>`. That is not writing code. Anything that needs lines merged by hand: `base.sh abort <wt>`, `task.sh park <key> conflict:<pr> head:<sha> "<why>"`, and ask the user |
-| `CI_FAILED <pr> <checks>` | per check, see *CI* below |
-| `CI_DONE <pr>` | every check that ran passed. Nothing pending in its discussion or manual steps → «PR готов, выводи из draft»; name the skipped checks (`summary.skipped`), which run once it is ready. Otherwise say what is left |
-| `COMMENTS <pr> <n>` | run a pass |
-| `AUTH …` / `ERROR …` / no line | relay it in one line; «следи» resumes. Don't re-arm |
-
-**A fix outside the steps.** After the PR is open — and on an adopted PR
-always — a code change answers a trigger and belongs to no step:
-1. put the trigger into `fix-<n>.md` — `<n>` is the comment id, or the
-   check's name with every character outside `A-Za-z0-9._-` turned into `_`:
-   the comment's text and the instruction after `valid`, or the failed check
-   and its log; and the trailer the commits must carry;
-2. spawn a `korvin89:builder` described `builder: <unit>/fix-<n>`, with the
-   usual brief but `fix: <scratch>/fix-<n>.md` for the step, a report command
-   putting `report-<unit>-fix-<n>.md`, and no `plan:` on an adopted PR;
-3. read what it committed — `git -C <wt> log` and `git -C <wt> diff` over
-   `<remote>/<branch>..HEAD` — against the trigger, and check the trailer is
-   there. A mismatch goes back to the same builder;
-4. `push.sh <wt>`.
-
-**A pass.** Run `threads.sh scan <wt>` for each unit with an open PR:
-- **`valid`** — a fix: what the reviewer asked, refined by the instruction
-  after `valid`, with `Addresses: <id>`. The thread stays open: the reviewer
-  closes it. When the `valid` is `pending`, tell the user it is still in their
-  draft and must be submitted for the reviewer to see it.
-- **`commands`** — do what is asked:
-  - code → a fix with `Addresses: <id>`. When it fixes an item of the
-    block's "not fixed" section, mark the item "fixed in <sha>" in
-    `pr-<unit>.md` and run `pr.sh block <wt> <that file>`;
-  - a reply to a reviewer → `threads.sh reply` (a draft the user submits);
-  - a question to you → answer in the session.
-
-  Then run `task.sh seen` for the commands that needed no code.
-- **`bots`**:
-  - agree → a fix with `Addresses: <root id>`, then
-    `threads.sh resolve <wt> <thread>`;
-  - disagree → `threads.sh reply` with the reasoning (a draft), then
-    `task.sh seen` the root id.
-- **`waiting`** — list them for the user («ждут твоего вердикта»). Touch
-  nothing.
-- **`info`** — summarize what is new, then `task.sh seen` it.
-- **`pending` > 0** — remind the user to submit their draft review.
-
-Every reply to a reviewer is a draft from `threads.sh reply`. You never publish
-one.
-
-A trigger you cannot act on now (a rung-5 question while the user is away)
-is parked so it stops waking you: `task.sh park <key> <id> comment:<mine>
-"<question>"`, with `mine` from the scan. It comes back as soon as the user
-writes anything on the PR.
-
-**CI.** For each failed check:
-1. Read `ci.sh log <wt> <check>` and classify:
-   - **real failure** → a fix with `CI-fix: <check>`. Once `ci.sh fixes`
-     reaches 3, `task.sh park <key> ci:<pr>:<check> head:<sha> "<why>"` and
-     tell the user;
-   - **flake** → `ci.sh rerun <wt> <check>`. If it refuses (2 reruns already,
-     or not an Actions check), treat it as real;
-   - **base broken** (the same check fails on the base branch: `gh run list
-     --branch <base>`) → `task.sh park <key> ci:<pr>:<check> base:<base>
-     "<why>"`, `<base>` being `base` from `ci.sh state`. It wakes when the base
-     moves on GitHub; then `base.sh merge`;
-   - **passes locally** → `base.sh merge <wt>`, `push.sh <wt>`, and classify
-     again.
-2. Never "fix" CI by changing workflows, config or tests to pass (see
-   Never).
+Before the first pass or watcher line, read
+`${CLAUDE_SKILL_DIR}/references/follow.md`: what each watcher line asks of
+you, a fix outside the steps, a conflict, a pass over the threads, and CI.
 
 ## Step 4 — Merged
 
@@ -518,32 +451,9 @@ writes anything on the PR.
 
 State comes from git and the scratch, never from the session: run
 `follow.sh status <key>` (`task.sh steps <key>` is its part that needs no
-GitHub) and continue where reality stands. `task.sh activate <key>` first.
-
-- **The plan is not approved** (`approved` is null):
-  - no unit has a worktree or a PR: a task still in design → tell the user to
-    continue with `/korvin89:design <key>`; a small one you plan (Step 1);
-  - a unit has a worktree or a PR: a task from before steps existed, whose
-    plan was approved then. Say so, then `task.sh size <key> small`, `task.sh
-    step add <key> <unit> main` for every unit that is not done and has no
-    PR, and `task.sh approve <key>`. Units with a PR stay without steps
-    (`next` is `none`); a unit with a worktree is built as that one step,
-    its diff taking in what the worktree holds.
-- **By `next` of each unit:**
-
-  | `next` | You do |
-  |---|---|
-  | `wait <unit>` | nothing: its parent has not merged |
-  | `create` | Step 2 from the worktree |
-  | `build <step>` | Step 2.1. A step already `building`: when its report says `DONE`, the worktree is clean and `commits` is above 0, attest it (Step 2.3); otherwise continue its builder (*Continuing a builder*). A step whose `review.status` is `rework` goes by the report of this pass: `DONE` (even with 0 commits) or `BLOCKED` → attest as in *Unit review* 4, a blocker left going to 5; `QUESTIONS` → Step 2.2; no report yet → continue its builder with `findings-<unit>-<step>.md` |
-  | `review <step>` | *Unit review*, by the step's `review.status`: none, or `open` with no `review-<unit>-<step>.md` → from `review start`; `open` with it → go on from it (`review rework` for its confirmed blockers, else `review done`); `rework` → first `parked`: `review:<unit>:<step>` noted "user fixes" → ask whether their fix is in, then finish as in 5; noted "awaiting answer" → the question of 5; not parked → check the delta against the confirmed blockers in `review-<unit>-<step>.md`: `review done`, or the blocker to the user (5) |
-  | `stop <step>` | *Stops*: show it and wait |
-  | `push` | Step 2.7 |
-  | `follow` | a worktree with commits that are not pushed (`ci.pushed` false) is read as a fix (*A fix outside the steps*, step 3) and gets `push.sh`: a fix only counts as handled once the reviewer can see it. Then offer «следи» (Step 3). A merged PR whose worktree still exists → Step 4 |
-  | `none` | an adopted PR: as `follow` |
-- **Parked with the lift `user`** (`parked` in the status) — questions,
-  reviews, stops, exclusive checks: put them to the user now, in one batch,
-  and `task.sh unpark <key> <id>` what they settle.
+GitHub) and continue where reality stands. `task.sh activate <key>` first,
+then read `${CLAUDE_SKILL_DIR}/references/resume.md`: what each unit's `next`
+asks of you, and what is parked for the user.
 
 ## Leaving it in the background
 
