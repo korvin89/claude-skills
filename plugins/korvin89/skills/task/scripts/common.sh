@@ -7,8 +7,9 @@
 #                branch, worktree, PR URL, …), each with its steps (slug, stop,
 #                status, the commits it spans, builder id, and on a stop or
 #                the unit's last step the unit review that closes there:
-#                review {from, to, end, status}; `end`, HEAD when it closed, is
-#                where the unit's next review starts)
+#                review {from, to, end, status}; `end` is HEAD when it closed,
+#                and the unit's next review starts at the previous review's
+#                end)
 #   brief.md     the task text as given or read from its source, the user's
 #                decisions, what was chosen without them, verified facts
 #   plan.md      the plan: size, units, steps

@@ -63,13 +63,13 @@
 #   task.sh review start <key> <unit>
 #                                begin, or begin again, the review that `next`
 #                                names (review <step>); needs a clean worktree.
-#                                It covers `from` — where the last stop before
-#                                <step> was left: the `end` of its review, else
-#                                (a stop released on 0.8.0) its head; with no
-#                                stop before, the base of the unit's first
-#                                step — to HEAD (`to`): the diff (two dots, as
-#                                step diff) without lockfiles (*.lock,
-#                                package-lock.json, npm-shrinkwrap.json,
+#                                It covers `from` — the previous review's `end`:
+#                                of the last step before <step> that is a stop
+#                                or has a review done (a stop released on 0.8.0
+#                                has no review: its head); with none, the base
+#                                of the unit's first step — to HEAD (`to`): the
+#                                diff (two dots, as step diff) without lockfiles
+#                                (*.lock, package-lock.json, npm-shrinkwrap.json,
 #                                pnpm-lock.yaml, in any directory). Up to 1200
 #                                lines it is <scratch>/review-<unit>-<step>.diff;
 #                                longer, parts review-<unit>-<step>-<n>.diff
@@ -133,16 +133,17 @@
 # Reviews: critics review a unit, not each step — before its push and at each
 # stop. A review is recorded on the step it closes at, a stop or the unit's
 # last step: `review: {from, to, end, status}`, status open → rework → done;
-# `end` is where a done review left the unit, which a later rework of that
-# step does not move (its `head` does). A review is due at a step that is
-# attested, is the unit's last step or a stop not yet released, and whose
-# review is not done, in a unit with no PR. Tasks started on 0.8.0: a step in
-# status `review` reads as building, `rounds` is ignored.
+# `end` is where a done review left the unit, and the next review starts at
+# the previous review's end: a later rework of that step moves its `head`, not
+# the `end`. A review is due at a step that is attested, is the unit's last
+# step or a stop not yet released, and whose review is not done, in a unit
+# with no PR. Tasks started on 0.8.0: a step in status `review` reads as
+# building, `rounds` is ignored.
 #
-# Exit codes: 0 ok · 2 not a git repo · 3 gh missing · 4 bad usage · 6 jq missing
-#             · 7 a step or review command refused (the message says why)
-#             · 8 the review has had its rework round · 9 the task is driven
-#             by another session
+# Exit codes: 0 ok · 1 git error · 2 not a git repo · 3 gh missing · 4 bad usage
+#             · 6 jq missing · 7 a step or review command refused (the message
+#             says why) · 8 the review has had its rework round · 9 the task
+#             is driven by another session
 
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
@@ -401,8 +402,9 @@ case "$cmd" in
         stop=false
         case "${1:-}" in --stop) stop=true ;; "") ;; *) usage ;; esac
         [ -z "$s" ] || die 4 "Step $step already exists in unit $unit."
-        # Review rework and done act on the review under way; a step added
-        # meanwhile would change which step that is.
+        # An added step makes the step under review no longer the unit's last:
+        # a second review could then open while this one is under way, and
+        # review rework and done act on the first they find by index.
         ! jq -e ".units[$u].steps // [] | any(.[]; .review.status == \"open\" or .review.status == \"rework\")" "$file" >/dev/null \
           || die 7 "A review of $unit is open or in rework: the plan change waits for it to close (task.sh review done)."
         task_set "$key" ".units[$u].steps = ((.units[$u].steps // []) + [{slug: \$s, stop: (\$stop == \"true\"), status: \"planned\",
@@ -492,10 +494,11 @@ case "$cmd" in
         [ "$(task_get "$key" ".units[$u].steps[$s].review.status // empty")" != rework ] \
           || die 7 "The review of $unit at $step has had its rework round and the fix is attested: close it (task.sh review done), or take the blocker still open to the user."
         clean
-        # Where the last stop before this step was left: its review's end, which
-        # a later rework of that stop does not move; a stop released on 0.8.0
-        # has no review, its head then.
-        from="$(task_get "$key" ".units[$u].steps as \$t | ([\$t[:$s][] | select(.stop)] | last) as \$p
+        # The previous review's end: of the last earlier step that is a stop or
+        # has a review done (a last step after which the plan added steps). A
+        # later rework of that step moves its head, not the end; a stop
+        # released on 0.8.0 has no review, its head then.
+        from="$(task_get "$key" ".units[$u].steps as \$t | ([\$t[:$s][] | select(.stop or .review.status == \"done\")] | last) as \$p
                                | (if \$p == null then \$t[0].base else (\$p.review.end // \$p.head) end) // empty")"
         [ -n "$from" ] || die 7 "Unit $unit has no recorded start to review from."
         to="$(git -C "$wt" rev-parse HEAD)"
