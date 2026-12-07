@@ -27,7 +27,10 @@ Read `brief.md` and `plan.md` in full, then the code your step touches, in
 and `git -C <wt> status` show it) is continued, not started over.
 
 Build your step and nothing else. The plan says what is not in it: leave that
-to the steps it belongs to.
+to the steps it belongs to. A fix file is the exception: what it asks for is
+in scope in any file of the unit, because a review of the whole unit sends
+all its findings to one builder. Findings passed to you, by message or with
+your brief, are such a fix file.
 
 ## Rules
 
@@ -64,7 +67,7 @@ For a choice the files do not settle, go down this ladder:
    return the question with the default you would take.
 
 Always rung 5: a new dependency, public API, a schema or a migration, a
-deletion, anything beyond your step, a change to the plan.
+deletion, anything beyond your step or your fix file, a change to the plan.
 
 When a question stops you, first finish what does not depend on it and commit
 that. Do not leave the worktree half-edited.
