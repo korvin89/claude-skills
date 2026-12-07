@@ -76,8 +76,7 @@ plan; the user corrects it when approving.
 
 - Plan approval is mandatory at every size: the one mandatory synchronous
   stop before any code.
-- At every size, small included, you attest each step and two critics review
-  each unit.
+- At every size you attest each step, and two critics review each unit.
 - This skill plans only a small task (Step 1). When a task turns out not to be
   small — it holds decisions, or more than one step — say so and offer
   `/korvin89:design <key>`; do not take the full path yourself.
@@ -288,9 +287,8 @@ Then, for each step in order:
      step whose files it concerns (the last one when unclear); push again.
    - Exit 11: the PR branch moved and merging it conflicts (`CONFLICT <path>`
      lines): resolve it as in Step 3, `base.sh continue <wt>`, push again.
-   - Exit 12: the push was rejected (a race) — run it again.
+   - Exit 12: rejected (a race) — run it again; exit 4: no checks — Step 1.3.
    - Exit 13: a step or the unit's review not done, or a stop not released.
-   - Exit 4: no checks recorded — Step 1.3.
    - Exit 7: uncommitted changes — the builder left them: back to it.
 9. **Draft PR.**
    - **Title:** modelled on `pr.sh titles`.
@@ -327,10 +325,10 @@ exclusive checks batch, which a rework would invalidate.
    review: one path, or one per part.
 2. **Critics**, in one message: a `korvin89:critic` described `conformance:
    <unit>/<step>`, its `Diff:` every part, and one described `correctness:
-   <unit>/<step>` per part (plus ` part <n>`), its `Diff:` that part alone.
-   Each brief is this template filled in and nothing else — not the
-   builders' reports, not your notes — so the critic judges the code against
-   the decisions alone:
+   <unit>/<step>` per part (plus ` part <n>` if there are parts), its `Diff:`
+   that part alone. Each brief is this template filled in and nothing else —
+   not the builders' reports, not your notes — so the critic judges the code
+   against the decisions alone:
 
    ```
    Your role: ${CLAUDE_SKILL_DIR}/references/<conformance|correctness>.md — read it first.
@@ -359,17 +357,20 @@ exclusive checks batch, which a rework would invalidate.
    that missed it with the finding in hand will likely miss it again. Show
    the blocker (path:line, how it fails), what the rework changed (commits)
    and why it still fails (file:line in the delta); ask (`AskUserQuestion`):
-   - «Ещё раунд» — *Rework* with the user's hint; then check the delta again;
+   - «Ещё раунд» — re-put `findings-<unit>-<step>.md` with the user's hint
+     added and pass it (*Rework*); then check the delta again;
    - «Открыть draft PR, блокер в описании» (at a stop: «Дальше, блокер в
      описании PR») — `🔴 blocker · path:line — …` into the triage for the
      PR, `review done`, and on;
-   - «Оставь, я сам» — `task.sh park <key> review:<unit>:<step> user
-     "<blocker>"`, no PR; the user commits their fix in `<wt>`. Once they are
-     done and `<wt>` is clean: unpark, read `git -C <wt> diff <the step's
+   - «Оставь, я сам» — `task.sh park <key> review:<unit>:<step> user "user
+     fixes: <blocker>"`, no PR; the user commits their fix in `<wt>`. Once
+     they are done and `<wt>` is clean: read `git -C <wt> diff <the step's
      head> HEAD`, `review done`.
 
-   The user away: park it the same way; independent units go on. While a
-   review is under way, a plan change waits: `task.sh step add` is refused.
+   The user away: park it the same way, noted "awaiting answer: <blocker>";
+   independent units go on. Unpark when the review is done or goes another
+   round. While a review is under way, a plan change waits: `task.sh step
+   add` is refused.
 
 ### Rework
 
@@ -402,9 +403,9 @@ look at>"`. That unit waits; independent units go on.
 
 ### Exclusive checks
 
-When AGENTS.md of the base branch declares `## Exclusive checks`, read
-`${CLAUDE_SKILL_DIR}/references/exclusive-checks.md`: how you run them after
-a step, in the batch, and what is still not run at the PR.
+When `excl.sh list <wt>` has `checks` (it reads AGENTS.md from origin/<base>),
+read `${CLAUDE_SKILL_DIR}/references/exclusive-checks.md`: running them after
+a step, in the batch, and those still not run at the PR.
 
 ## Step 3 — Follow the PRs (on the user's command)
 
@@ -439,9 +440,8 @@ always — a code change answers a trigger and belongs to no step:
    the comment's text and the instruction after `valid`, or the failed check
    and its log; and the trailer the commits must carry;
 2. spawn a `korvin89:builder` described `builder: <unit>/fix-<n>`, with the
-   usual brief, `fix: <scratch>/fix-<n>.md` in place of the step, and a
-   report command that puts `report-<unit>-fix-<n>.md` (no `plan:` line on
-   an adopted PR);
+   usual brief but `fix: <scratch>/fix-<n>.md` for the step, a report command
+   putting `report-<unit>-fix-<n>.md`, and no `plan:` on an adopted PR;
 3. read what it committed — `git -C <wt> log` and `git -C <wt> diff` over
    `<remote>/<branch>..HEAD` — against the trigger, and check the trailer is
    there. A mismatch goes back to the same builder;
@@ -535,16 +535,15 @@ GitHub) and continue where reality stands. `task.sh activate <key>` first.
   |---|---|
   | `wait <unit>` | nothing: its parent has not merged |
   | `create` | Step 2 from the worktree |
-  | `build <step>` | Step 2.1. A step already `building`: when its report says `DONE`, the worktree is clean and `commits` is above 0, attest it (Step 2.3; in a review's `rework`, as in *Unit review* 4); otherwise continue its builder (*Continuing a builder*) — a step whose `review.status` is `rework` with the review's blockers (`findings-<unit>-<step>.md`) |
-  | `review <step>` | *Unit review*, by the step's `review.status`: none, or `open` with no `review-<unit>-<step>.md` → from `review start`; `open` with it → go on from it (`review rework` for its confirmed blockers, else `review done`); `rework` → check the delta against the confirmed blockers in `review-<unit>-<step>.md`: `review done`, or the blocker to the user (5) |
+  | `build <step>` | Step 2.1. A step already `building`: when its report says `DONE`, the worktree is clean and `commits` is above 0, attest it (Step 2.3); otherwise continue its builder (*Continuing a builder*). A step whose `review.status` is `rework` goes by the report of this pass: `DONE` (even with 0 commits) or `BLOCKED` → attest as in *Unit review* 4, a blocker left going to 5; `QUESTIONS` → Step 2.2; no report yet → continue its builder with `findings-<unit>-<step>.md` |
+  | `review <step>` | *Unit review*, by the step's `review.status`: none, or `open` with no `review-<unit>-<step>.md` → from `review start`; `open` with it → go on from it (`review rework` for its confirmed blockers, else `review done`); `rework` → first `parked`: `review:<unit>:<step>` noted "user fixes" → ask whether their fix is in, then finish as in 5; noted "awaiting answer" → the question of 5; not parked → check the delta against the confirmed blockers in `review-<unit>-<step>.md`: `review done`, or the blocker to the user (5) |
   | `stop <step>` | *Stops*: show it and wait |
   | `push` | Step 2.7 |
   | `follow` | a worktree with commits that are not pushed (`ci.pushed` false) is read as a fix (*A fix outside the steps*, step 3) and gets `push.sh`: a fix only counts as handled once the reviewer can see it. Then offer «следи» (Step 3). A merged PR whose worktree still exists → Step 4 |
   | `none` | an adopted PR: as `follow` |
 - **Parked with the lift `user`** (`parked` in the status) — questions,
-  reviews, stops and exclusive checks that waited for the user: put them to
-  the user now, in one batch, and `task.sh unpark <key> <id>` what they
-  settle.
+  reviews, stops, exclusive checks: put them to the user now, in one batch,
+  and `task.sh unpark <key> <id>` what they settle.
 
 ## Leaving it in the background
 

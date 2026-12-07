@@ -8,6 +8,8 @@ builder — one at a time, and judge by the output and the exit code.
 
 - **After attesting a step:** `excl.sh due <wt> <step>`; for each check not
   `passed`, `excl.sh run <wt> <name>` (add `--away` when the user is away).
+  At a stop or the unit's last step they wait instead for the batch after
+  the *Unit review* (SKILL.md), which a rework would otherwise invalidate.
   - Exit 0: passed; the log path is printed.
   - Exit 10: failed. Read the log: a finding for the step whose paths the
     check covers (`steps` in `due`). *Rework* (SKILL.md) with the log, then
