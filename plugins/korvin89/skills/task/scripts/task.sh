@@ -113,7 +113,8 @@
 #                                for a builder, a PR block or a builder's report
 #                                reach the scratch (the guard lets a quoted
 #                                heredoc into this command through unread). Not
-#                                the registry's own files, nor journal.log
+#                                the registry's own files (task.json, lock,
+#                                active, moved, …), nor journal.log
 #   task.sh decision <key> [--chosen] [<file>]
 #                                append a dated entry (the file, or stdin) to
 #                                brief.md under "## Decisions — the user's", or
@@ -156,7 +157,10 @@
 #   deactivate       - · architect → user · task paused — when it was active
 # A park's <where> is read from its id: the unit it names (<kind>:<unit>:…,
 # or its PR URL), with the step when the id names one of its steps; else -.
-# push.sh, pr.sh, follow.sh and excl.sh write their own lines.
+# push.sh, pr.sh, follow.sh and excl.sh write their own lines, and a move
+# of the task to another session writes - · session <old8> → session <new8> ·
+# task moved here (<why>) — the guard's when it moves `active`, task_lock's
+# (common.sh) when the lock moves without it.
 #
 # Keys: an external tracker key lower-cased (abc-123), issue-<N>, pr-<N>, or
 # t-<yyyymmdd>-<slug> for a task given as text. Matching of existing work is
@@ -607,7 +611,7 @@ case "$cmd" in
     dir="$(task_dir "$1")"; name="$2"
     [ -f "$dir/task.json" ] || die 4 "No task $1 in this repository."
     case "$name" in
-      ""|.*|*[!A-Za-z0-9._-]*|task.json|ledger.json|lock|active|journal.log|*.pid|*.lock)
+      ""|.*|*[!A-Za-z0-9._-]*|task.json|ledger.json|lock|active|moved|journal.log|*.pid|*.lock)
         die 4 "Not a file to put into the scratch: $name" ;;
     esac
     tmp="$(mktemp "$dir/$name.XXXXXX")"

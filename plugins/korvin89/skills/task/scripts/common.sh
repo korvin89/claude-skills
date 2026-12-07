@@ -41,6 +41,9 @@
 #   active       the id of the session the task is active in (task.sh
 #                activate): the guard enforces the task's rules there. It
 #                follows the session when it moves (guard.sh, task_lock)
+#   moved        the old session's id, left by the guard when a sub-agent's
+#                call moved `active`: the main session's next call gets the
+#                notice and the file goes
 #   watch-task.pid
 #   journal.log  one line per hand-off of work (journal.sh): who handed what
 #                to whom, from which session; task.sh journal reads it
