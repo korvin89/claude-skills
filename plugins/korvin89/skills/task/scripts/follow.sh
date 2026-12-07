@@ -22,7 +22,9 @@
 #                             stop changing for --quiet seconds
 #     AUTH … / ERROR …        as in lib/watch.sh
 #   The watch runs until it has something to say; polls back off from
-#   --interval (20) to --max-interval (300).
+#   --interval (20) to --max-interval (300). It journals "- · architect →
+#   watcher · armed" when it starts, and "<unit> · watcher → architect · <the
+#   line>" when it prints (- when the line names no unit's PR).
 #
 # Parked events (task.sh park) stay quiet while their lift has not changed:
 #   head:<sha>      the PR head
@@ -147,7 +149,18 @@ case "$cmd" in
     task_lock "$KEY"
     watch_pid "$(task_dir "$KEY")/watch-task.pid"
     WAIT_PR=""
-    watch_loop task_probe ;;
+    task_journal "$KEY" - "architect → watcher" armed
+    # The line goes through a file, so the journal gets it too.
+    rc=0
+    watch_loop task_probe > "$GH_TMP/line" || rc=$?
+    cat "$GH_TMP/line"
+    line="$(head -n 1 "$GH_TMP/line")"
+    if [ -n "$line" ]; then
+      read -r _ word _ <<<"$line" || true
+      task_journal "$KEY" "$(jq -r --arg pr "${word:-}" 'first(.units[] | select(.pr != null and .pr == $pr) | .slug) // "-"' \
+        "$(task_dir "$KEY")/task.json")" "watcher → architect" "$line"
+    fi
+    exit "$rc" ;;
 
   *) usage ;;
 esac

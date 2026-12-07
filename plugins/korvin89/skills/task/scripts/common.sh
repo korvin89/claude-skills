@@ -1,5 +1,6 @@
 # common.sh — task state shared by the task scripts. Source it after
-# `set -euo pipefail`; it sources the plugin's lib/gh.sh as well.
+# `set -euo pipefail`; it sources the plugin's lib/gh.sh and journal.sh as
+# well.
 #
 # A task keeps its state in <git-common-dir>/code-review/task-<key>/:
 #   task.json    the task: source, repository, base branch, size, plan
@@ -36,6 +37,8 @@
 #                output of an exclusive check (excl.sh), of push.sh's checks
 #   lock         "<session id> <claude pid> <epoch>" of the session driving it
 #   watch-task.pid
+#   journal.log  one line per hand-off of work (journal.sh): who handed what
+#                to whom, from which session; task.sh journal reads it
 # Worktrees live next to the repository, outside it:
 #   <parent of the main worktree>/<its name>.worktrees/<branch>
 #
@@ -54,9 +57,12 @@
 #                             (CLAUDE_CODE_SESSION_ID); exit 9 when another
 #                             session holds it and its Claude process (CLAUDE_PID)
 #                             is still alive
+#   task_journal <key> <where> <who → whom> <what>
+#                             a journal line from this session (journal_add)
 
 TASK_LIB="$(CDPATH='' cd -P -- "$(dirname "${BASH_SOURCE[0]}")/../../../lib" && pwd)"
 . "$TASK_LIB/gh.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/journal.sh"
 
 task_main() {
   git worktree list --porcelain | awk '/^worktree / { print substr($0, 10); exit }'
@@ -126,4 +132,8 @@ task_lock() {
     fi
   fi
   printf '%s %s %s\n' "$me" "${CLAUDE_PID:-$PPID}" "$(date +%s)" > "$file"
+}
+
+task_journal() {
+  journal_add "$(task_dir "$1")" "${CLAUDE_CODE_SESSION_ID:-shell-$PPID}" "$2" "$3" "$4"
 }
