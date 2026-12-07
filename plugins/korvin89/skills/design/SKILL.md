@@ -193,7 +193,8 @@ How to cut it:
   (`after`) starts from the base once its parent has merged. Split into units
   only what ships independently, or what would be too large to review as one
   PR.
-- **A step** is what one builder builds and what gets its own review round.
+- **A step** is what one builder builds and the main session attests.
+  Critics review a unit, not each step: at its stops and before its push.
   Steps of a unit are built in order in its worktree. Parts that depend on
   each other are steps of one unit — they do not wait for a merge on GitHub.
 - **A stop** («Stop after: yes») goes where the next steps are built on
