@@ -35,7 +35,9 @@
 #                confirmed blockers
 #   excl-<unit>-<check>.log, checks.log
 #                output of an exclusive check (excl.sh), of push.sh's checks
-#   lock         "<session id> <claude pid> <epoch>" of the session driving it
+#   lock         "<session id> <claude pid> <epoch>" of the session driving it;
+#                the epoch is when that session took the lock, kept while it
+#                holds it
 #   watch-task.pid
 #   journal.log  one line per hand-off of work (journal.sh): who handed what
 #                to whom, from which session; task.sh journal reads it
@@ -56,7 +58,12 @@
 #   task_lock <key>           take the task's lock for this Claude session
 #                             (CLAUDE_CODE_SESSION_ID); exit 9 when another
 #                             session holds it and its Claude process (CLAUDE_PID)
-#                             is still alive
+#                             is still alive. The same session keeps the
+#                             lock's epoch
+#   task_driver <key>         the lock's holder as JSON — session, pid, alive
+#                             (its process), drives (`active` names it), since
+#                             (when it took the lock, local time) — or null
+#                             with no lock file. Reads only
 #   task_journal <key> <where> <who → whom> <what>
 #                             a journal line from this session (journal_add)
 
@@ -120,18 +127,33 @@ task_of() {
 }
 
 task_lock() {
-  local file holder pid me
+  local file holder="" pid="" epoch="" me line
   file="$(task_dir "$1")/lock"
   me="${CLAUDE_CODE_SESSION_ID:-shell-$PPID}"
   if [ -f "$file" ]; then
-    read -r holder pid _ < "$file" || true
+    read -r holder pid epoch _ < "$file" || true
     # Another session, alive. The same Claude process (e.g. after /clear gave it
     # a new session id) is still us.
     if [ "$holder" != "$me" ] && [ -n "$pid" ] && [ "$pid" != "${CLAUDE_PID:-$PPID}" ] && kill -0 "$pid" 2>/dev/null; then
       die 9 "Task $1 is driven by another Claude session (pid $pid). Finish it there, or close that session."
     fi
   fi
-  printf '%s %s %s\n' "$me" "${CLAUDE_PID:-$PPID}" "$(date +%s)" > "$file"
+  # The holder keeps its epoch: status's `since` is when it took the task.
+  [ "$holder" = "$me" ] && [ -n "$epoch" ] || epoch="$(date +%s)"
+  line="$me ${CLAUDE_PID:-$PPID} $epoch"
+  [ "$(cat "$file" 2>/dev/null)" = "$line" ] || printf '%s\n' "$line" > "$file"
+}
+
+task_driver() {
+  local dir holder="" pid="" epoch="" alive=false drives=false
+  dir="$(task_dir "$1")"
+  [ -f "$dir/lock" ] || { echo null; return 0; }
+  read -r holder pid epoch _ < "$dir/lock" || true
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then alive=true; fi
+  if [ -n "$holder" ] && [ "$(cat "$dir/active" 2>/dev/null)" = "$holder" ]; then drives=true; fi
+  jq -n -c --arg s "$holder" --arg p "$pid" --arg e "$epoch" --argjson a "$alive" --argjson d "$drives" \
+    '{session: $s, pid: ($p | tonumber? // null), alive: $a, drives: $d,
+      since: (($e | tonumber? | strflocaltime("%Y-%m-%d %H:%M:%S")) // null)}'
 }
 
 task_journal() {

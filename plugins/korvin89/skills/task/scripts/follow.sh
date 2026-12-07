@@ -8,8 +8,14 @@
 #                             `next` (task.sh steps), exclusive checks
 #                             (excl.sh due), PR, CI (ci.sh state), discussion
 #                             (threads.sh scan), `manual` — the PR block's
-#                             manual steps; plus the parked events. The source
-#                             of truth after a context compaction
+#                             manual steps; plus the parked events; `driver` —
+#                             the lock's holder: session, pid, alive, drives
+#                             (`active` names it), since (when it took the
+#                             task), or null; `watcher` — pid and alive of
+#                             watch-task.pid, or null; `journal` — its last 10
+#                             lines. The source of truth after a context
+#                             compaction. It takes no lock: any session may
+#                             read it, also one that does not drive the task
 #   follow.sh watch <key> [--interval S] [--max-interval S] [--quiet S]
 #                             watch every unit with an open PR and print one line:
 #     MERGED <pr>             merged       } announced once; that PR is not
@@ -130,9 +136,21 @@ case "$cmd" in
       units="$(jq -c --argjson u "$u" --argjson ci "$ci" --argjson th "$th" --argjson st "$st" --argjson ex "$ex" \
         '. + [$u + {exclusive: $ex, ci: $ci, discussion: $th, manual: $st}]' <<<"$units")"
     done < <(bash "$HERE/task.sh" steps "$KEY" | jq -c '.units[]')
-    jq -n --argjson t "$(cat "$(task_dir "$KEY")/task.json")" --argjson units "$units" --argjson l "$(cat "$LEDGER")" \
+    # Who drives the task, its watcher, the journal's tail — all read, nothing
+    # taken.
+    dir="$(task_dir "$KEY")"; watcher=null; journal="[]"
+    if [ -f "$dir/watch-task.pid" ]; then
+      read -r wpid _ < "$dir/watch-task.pid" || true
+      alive=false; if [ -n "${wpid:-}" ] && kill -0 "$wpid" 2>/dev/null; then alive=true; fi
+      watcher="$(jq -n -c --arg p "${wpid:-}" --argjson a "$alive" '{pid: ($p | tonumber? // null), alive: $a}')"
+    fi
+    if [ -f "$dir/journal.log" ]; then
+      journal="$(tail -n 10 "$dir/journal.log" | jq -R -s -c 'split("\n") | map(select(length > 0))')"
+    fi
+    jq -n --argjson t "$(cat "$dir/task.json")" --argjson units "$units" --argjson l "$(cat "$LEDGER")" \
+      --argjson driver "$(task_driver "$KEY")" --argjson watcher "$watcher" --argjson journal "$journal" \
       '{key: $t.key, source: $t.source, base: $t.base, size: ($t.size // null), approved: ($t.approved // null),
-        checks: $t.checks, units: $units, parked: $l.parked}' ;;
+        checks: $t.checks, units: $units, parked: $l.parked, driver: $driver, watcher: $watcher, journal: $journal}' ;;
 
   watch)
     WATCH_INTERVAL=20; WATCH_MAX_INTERVAL=300

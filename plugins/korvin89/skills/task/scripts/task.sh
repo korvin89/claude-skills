@@ -10,7 +10,11 @@
 #                                branches of the viewer that already match it
 #   task.sh init <key> <kind> <ref> [--url <url>] [--base <branch>]
 #                                start tracking a task; the brief comes on stdin
-#   task.sh list                 the tasks in flight in this repository
+#   task.sh list                 the tasks in flight in this repository, each
+#                                with its driver: "driver none" (no lock),
+#                                "driver gone" (its process is dead), or
+#                                "driver <id8> alive", plus " drives" when
+#                                `active` names it
 #   task.sh show <key>           task.json
 #   task.sh checks <key> <command>…
 #                                the lint/test commands push.sh runs before a push
@@ -378,7 +382,11 @@ case "$cmd" in
     for f in "$(task_root)"/task-*/task.json; do
       [ -f "$f" ] || continue
       found=1
-      jq -r '"\(.key)\t\(.source.kind) \(.source.ref)\t" + ([.units[] | "\(.slug)=\(.pr // "no PR")"] | join(", "))' "$f"
+      d="$(task_driver "$(jq -r .key "$f")")"
+      jq -r --argjson d "$d" --arg id "$(journal_session "$(jq -r '.session // ""' <<<"$d")")" '
+        "\(.key)\t\(.source.kind) \(.source.ref)\t" + ([.units[] | "\(.slug)=\(.pr // "no PR")"] | join(", "))
+        + "\tdriver " + (if $d == null then "none" elif ($d.alive | not) then "gone"
+                         else "\($id) alive" + (if $d.drives then " drives" else "" end) end)' "$f"
     done
     [ "$found" = 1 ] || echo "no tasks in flight in this repository" ;;
 
