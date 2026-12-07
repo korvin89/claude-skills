@@ -6,9 +6,9 @@ The author-side companion to [`code-review`](code-review.md): you are the
 **author** of the PR. It takes one of your tasks to a merged PR as an
 orchestrator: the session that talks to you writes no code. It hands each step
 of the plan to a builder sub-agent and reads each step's diff itself, has two
-critics review the whole PR before it is pushed, opens a **draft** PR, and
-follows review comments and CI until the merge. You decide what changes: it
-only acts on your word. User-invoked only:
+critics in two roles review the PR at each stop and before it is pushed, opens
+a **draft** PR, and follows review comments and CI until the merge. You decide
+what changes: it only acts on your word. User-invoked only:
 
 ```text
 /korvin89:task ABC-123              # a tracker task, read through the tracker skill your session has
@@ -56,7 +56,7 @@ decisions, or more than one step — it says so and offers
 | You | Without you | It waits for you |
 |---|---|---|
 | `/korvin89:task "cache the user list for 5 minutes"` | reads the code, writes a one-step plan | «Утвердить план?» |
-| approve | a builder writes the code in a worktree; the session reads the diff; two critics review it, and the builder fixes the blockers the session confirms, in one round; lint and tests run; a draft PR is opened, with what was not fixed in its description | — |
+| approve | a builder writes the code in a worktree; the session reads the diff; two critics review it, and the builder fixes the blockers the session confirms, in one round; lint and tests run; a draft PR is opened, with what was not fixed in its description | a blocker still there after the fix round |
 | read the report and the PR; `watch` | review comments, CI | your `valid` / `ai:`, moving the PR out of draft |
 
 **Medium** — an export with a new file format: three steps, one decision.
@@ -65,7 +65,7 @@ decisions, or more than one step — it says so and offers
 |---|---|---|
 | `/korvin89:design "export reports as CSV"` | reads the code, verifies the facts (the library's API, the size limits) against sources | the summary and one question, with a default |
 | answer | writes the brief and a plan of one PR in three steps; a critic checks the plan | «Утвердить план?» |
-| approve, then `/korvin89:task <key>` | each step in turn: builder → the session reads the diff. Then two critics review the whole PR, the builder fixes the confirmed blockers, lint and tests, the draft PR | a builder's question that the brief does not answer (asked in one batch); a blocker still there after the fix |
+| approve, then `/korvin89:task <key>` | each step in turn: builder → the session reads the diff. Then two critics review the whole PR, the builder fixes the confirmed blockers, lint and tests, the draft PR | a builder's question that the brief does not answer (asked in one batch); a blocker still there after the fix round |
 | `watch` | review comments, CI | as above |
 
 **Large** — replacing the settings storage: several PRs, many decisions.
@@ -74,8 +74,8 @@ decisions, or more than one step — it says so and offers
 |---|---|---|
 | `/korvin89:design ABC-123` | reads the code; two independent evaluators assess the area and test your intentions; facts are verified | the summary: where the evaluators disagree with you and with each other, with advice on each point; the open decisions |
 | decide | brief; a plan of several PRs with steps and stops; the plan critic | «Утвердить план?» — with the size and the stops |
-| approve, then `/korvin89:task <key>` | the first PR, step by step; at a stop, the critics review what is built so far | at a **stop**: what is built and how to look at it; your word to go on |
-| "go on", or a remark | the remark is recorded with its date and goes to the builder; the remaining steps; the critics on what was built since the stop; exclusive checks; the draft PR | freeing a resource an exclusive check needs (asked once) |
+| approve, then `/korvin89:task <key>` | the first PR, step by step; at a stop, the critics review what is built so far | at a **stop**: a blocker still there after the fix round; what is built and how to look at it; your word to go on |
+| "go on", or a remark | the remark is recorded with its date and goes to the builder; the remaining steps; the critics on what was built since the stop; exclusive checks; the draft PR | a blocker still there after the fix round; freeing a resource an exclusive check needs (asked once) |
 | `watch`; move the PR out of draft; merge | after the merge the next PR of the plan starts from the fresh base | each PR's review, as above |
 
 ## The flow
@@ -116,7 +116,8 @@ decisions, or more than one step — it says so and offers
    Lockfiles are left out of their diff; a long one is split between files,
    with a correctness critic for each part. In `/tasks` the sub-agents show
    by role: `builder: <unit>/<step>` (`<unit>/fix-<n>` for a fix to the open
-   PR), `conformance: <unit>/<step>`, `correctness: <unit>/<step>`.
+   PR), `conformance: <unit>/<step>`, `correctness: <unit>/<step>` (plus
+   ` part <n>` when the diff is split).
 
    Every finding is checked by the session in the code first. Only the
    blockers it confirms are fixed: all of them go to one builder in one
@@ -154,10 +155,12 @@ decisions, or more than one step — it says so and offers
    the session confirmed but nobody fixed, one line each:
    `🟠 should-fix · path:line — problem. Fix.`, `❓ question · …` for what the
    code leaves open, `🔴 blocker · …` for one you chose to leave to the PR.
-   That section is written once and not re-checked on later pushes; an item
-   fixed on your `ai:` is marked "fixed in <sha>". Your own text around the
-   block is never touched, and your ticks in its checklist are kept. Moving
-   the PR out of draft is yours.
+   Its lines are as of the commit the critics read: a stop's items, and
+   anything after the fix round, may have moved since. The section is written
+   once and not re-checked on later pushes; an item fixed on your `ai:` is
+   marked "fixed in <sha>". Your own text around the block is never touched,
+   and your ticks in its checklist are kept. Moving the PR out of draft is
+   yours.
 6. **Follow** (after `watch`): review comments, CI, conflicts, until the merge.
    Then the worktree and branch are removed, and the next PR of the plan
    starts. Once the last PR is merged, the task's working files go too;
