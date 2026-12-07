@@ -267,26 +267,25 @@ Then, for each step in order:
    report, so the next one is about the new pass. When that builder is gone
    (the message fails), spawn a new one, described as before, with the step's
    brief plus that file — it continues from git — and record its id.
-3. **Attestation.** `task.sh step diff <key> <unit> <step>` writes the diff
-   of the step's current pass. Read it in full against the decisions and
-   criteria in `brief.md` and the step in `plan.md`, not against the report:
-   the names, signatures and formats the later steps use are the plan's, and
-   each criterion has a test that would fail without the code. A check the
-   report shows failed or not run, or anything under "Not done", goes back to
-   the builder first. A mismatch goes back as findings; then read the new
-   diff. When it is what was decided: `task.sh step attest <key> <unit> <step>`.
+3. **Attestation.** Read the diff of the step's current pass in full (`task.sh
+   step diff <key> <unit> <step>`) against the decisions and criteria in
+   `brief.md` and the step in `plan.md`, not against the report: the names,
+   signatures and formats the later steps use are the plan's, and each
+   criterion has a test that would fail without the code. A `checks:` command
+   the report shows failed or not run, or anything under "Not done", goes
+   back to the builder first; so does a mismatch, as findings, and then read
+   the new diff. When it is what was decided: `task.sh step attest`.
 4. **Review**, when `next` is now `review <step>`: *Unit review*.
-5. **Exclusive checks** of the step (`references/exclusive-checks.md`); at a
-   stop or the last step, in the batch after the review.
+5. **Exclusive checks** of the step (*Exclusive checks* below); at a stop or
+   the last step, in the batch after the review.
 6. **Stop**, when the step has one (*Stops* below).
 
 **After the last step** (`next` is `push`):
 
-7. **Exclusive checks**, the batch for the whole unit (the same file).
+7. **Exclusive checks**, the batch for the whole unit (*Exclusive checks*).
 8. **Push.** `push.sh <wt>`.
-   - Exit 10: a check failed: a finding for the step whose files it concerns
-     (the last one when unclear). *Rework* with `<scratch>/checks.log`, then
-     push again.
+   - Exit 10: a check failed — *Rework*, with `<scratch>/checks.log`, of the
+     step whose files it concerns (the last one when unclear); push again.
    - Exit 11: the PR branch moved and merging it conflicts (`CONFLICT <path>`
      lines): resolve it as in Step 3, `base.sh continue <wt>`, push again.
    - Exit 12: the push was rejected (a race) — run it again.
@@ -296,29 +295,27 @@ Then, for each step in order:
 9. **Draft PR.**
    - **Title:** modelled on `pr.sh titles`.
    - **Block file** `pr-<unit>.md` (`task.sh put`), summed over the unit:
-     - the task source: an issue gets `Closes #N` on the plan's last unit and
-       `Part of #N` on the others; a tracker key is plain text; a text task
-       gets nothing;
+     - the task source: `Closes #N` for an issue on the plan's last unit,
+       `Part of #N` on the others; a tracker key, plain text; a text task, none;
      - what changed, and why;
      - Testing:
        - what the checks cover;
        - exclusive checks: which ran and what they saw; which did not run,
-         each with its command (`references/exclusive-checks.md`);
-       - what the builders chose alone: "Chosen alone" of every report of
-         the unit, retired `report-<unit>-<step>.<n>.md` included;
+         each with its command (*Exclusive checks*);
+       - what the builders chose alone: "Chosen alone" of each step's
+         `report-<unit>-<step>.md` and retired `report-<unit>-<step>.<n>.md`;
        - what nobody verified and what needs the user's eyes, as
          `- [ ] Manual step: …`, commands before UI clicks;
-     - "Not fixed — for you to decide", in the PR's language: what each
-       `review-<unit>-*.md` leaves for the PR, one line each (`🟠 should-fix
-       · path:line — problem. Fix.`, `❓ question · …`), lines as the critics
-       read them. Later pushes neither re-check nor regenerate it;
+     - "Not fixed — for you to decide", in the PR's language: one line per
+       item each step's `review-<unit>-<step>.md` leaves for the PR
+       (`🟠 should-fix · path:line — problem. Fix.`, `❓ question · …`), lines
+       as the critics read them. Later pushes do not re-check or regenerate it;
      - on the first unit, the plan and its change log.
    - Then `pr.sh create <wt> '<title>' <block-file>`. Exit 1: GitHub refused a
      draft — stop and tell the user; never open a ready PR.
-10. **Report** in Russian: the PR link and what is in it; the same summary as
-    the block — checks, exclusive checks run and not run, the builders' own
-    choices, what is unverified, what is not fixed; and that nothing is
-    polled until they say «следи».
+10. **Report** in Russian: the PR link and the block's summary — checks,
+    exclusive checks run and not run, the builders' own choices, what is
+    unverified, what is not fixed — and that nothing is polled until «следи».
 
 ### Unit review
 
@@ -329,10 +326,11 @@ exclusive checks batch, which a rework would invalidate.
 1. `task.sh review start <key> <unit>` prints the diff since the previous
    review: one path, or one per part.
 2. **Critics**, in one message: a `korvin89:critic` described `conformance:
-   <unit>/<step>` with every part, and one described `correctness:
-   <unit>/<step>` per part (plus ` part <n>`). Each brief is this template
-   filled in and nothing else — not the builders' reports, not your notes —
-   so the critic judges the code against the decisions alone:
+   <unit>/<step>`, its `Diff:` every part, and one described `correctness:
+   <unit>/<step>` per part (plus ` part <n>`), its `Diff:` that part alone.
+   Each brief is this template filled in and nothing else — not the
+   builders' reports, not your notes — so the critic judges the code against
+   the decisions alone:
 
    ```
    Your role: ${CLAUDE_SKILL_DIR}/references/<conformance|correctness>.md — read it first.
@@ -353,9 +351,10 @@ exclusive checks batch, which a rework would invalidate.
 4. No blocker confirmed: `task.sh review done <key> <unit>`. Otherwise all
    go in one pass to the builder of <step>, whatever files they touch:
    `findings-<unit>-<step>.md`, `task.sh review rework <key> <unit>` (it
-   reopens the step; exit 8 on a second call), *Continuing a builder*. Then
-   attest the delta (Step 2.3) and check each blocker in it — one round, the
-   critics do not run again. All fixed: `review done`.
+   reopens the step; exit 8 on a second call), *Continuing a builder*. That
+   is the one round, with no critics: read the delta against the confirmed
+   blockers and attest it (Step 2.3) even when one is left, in the code or
+   under "Not done": it goes to 5, not back. All fixed: `review done`.
 5. **A blocker still there** goes to the user, not back to the builder: one
    that missed it with the finding in hand will likely miss it again. Show
    the blocker (path:line, how it fails), what the rework changed (commits)
@@ -365,8 +364,9 @@ exclusive checks batch, which a rework would invalidate.
      описании PR») — `🔴 blocker · path:line — …` into the triage for the
      PR, `review done`, and on;
    - «Оставь, я сам» — `task.sh park <key> review:<unit>:<step> user
-     "<blocker>"`, no PR. When the user says they are done: unpark, read
-     what they changed since the step's head, `review done`.
+     "<blocker>"`, no PR; the user commits their fix in `<wt>`. Once they are
+     done and `<wt>` is clean: unpark, read `git -C <wt> diff <the step's
+     head> HEAD`, `review done`.
 
    The user away: park it the same way; independent units go on. While a
    review is under way, a plan change waits: `task.sh step add` is refused.
@@ -386,7 +386,7 @@ A step marked «Stop after» in the plan is where the next steps build on
 something the user has to see — how an interface looks, a format, a public
 API — and redoing it later is expensive; the user approved them with the
 plan. `next` is `stop <step>` once such a step is attested and reviewed:
-1. run the batch of exclusive checks (`references/exclusive-checks.md`);
+1. run the batch of exclusive checks (*Exclusive checks* below);
 2. show in Russian what is done and how to look at it, locally in `<wt>`:
    commands before clicks. Nothing is pushed and no PR is opened before the
    unit's last step;
@@ -535,8 +535,8 @@ GitHub) and continue where reality stands. `task.sh activate <key>` first.
   |---|---|
   | `wait <unit>` | nothing: its parent has not merged |
   | `create` | Step 2 from the worktree |
-  | `build <step>` | Step 2.1. A step already `building`: when its report says `DONE`, the worktree is clean and `commits` is above 0, attest it (Step 2.3); otherwise continue its builder (*Continuing a builder*) |
-  | `review <step>` | *Unit review*, by the step's `review.status`: none, or `open` with no `review-<unit>-<step>.md` → from `review start`; `open` with it → go on from it (`review rework` for its confirmed blockers, else `review done`); `rework` → check the delta against `findings-<unit>-<step>.md`: `review done`, or the blocker to the user (5) |
+  | `build <step>` | Step 2.1. A step already `building`: when its report says `DONE`, the worktree is clean and `commits` is above 0, attest it (Step 2.3; in a review's `rework`, as in *Unit review* 4); otherwise continue its builder (*Continuing a builder*) — a step whose `review.status` is `rework` with the review's blockers (`findings-<unit>-<step>.md`) |
+  | `review <step>` | *Unit review*, by the step's `review.status`: none, or `open` with no `review-<unit>-<step>.md` → from `review start`; `open` with it → go on from it (`review rework` for its confirmed blockers, else `review done`); `rework` → check the delta against the confirmed blockers in `review-<unit>-<step>.md`: `review done`, or the blocker to the user (5) |
   | `stop <step>` | *Stops*: show it and wait |
   | `push` | Step 2.7 |
   | `follow` | a worktree with commits that are not pushed (`ci.pushed` false) is read as a fix (*A fix outside the steps*, step 3) and gets `push.sh`: a fix only counts as handled once the reviewer can see it. Then offer «следи» (Step 3). A merged PR whose worktree still exists → Step 4 |
