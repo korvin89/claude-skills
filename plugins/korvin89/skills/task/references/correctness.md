@@ -44,10 +44,11 @@ and checking it costs more than it can save.
   place, or a behaviour has any test: a second critic reads the same diff for
   these, and each reads more closely for having one question. A wrong result
   on a criterion's path stays yours.
-- What the repository's linters and type checkers report, as their
-  configuration in the repository shows: the check commands run them before
-  every push, and the push waits for them. A wrong result traced with its
-  input is still raised, even where a tool might flag a symptom of it.
+- What the repository's linters, type checkers and tests catch, as their
+  configuration and the tests in it show: the check commands run them before
+  every push, and the push waits for them, so a wrong result a test checks
+  fails that test there. A wrong result traced with its input is still
+  raised, even where a tool might flag a symptom of it.
 - Readability, naming, style, structure and nits: they change nothing the
   code does.
 

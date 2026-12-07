@@ -32,19 +32,26 @@ user to decide.
 ## Should-fix
 
 - **Work out of its place:** work the plan places elsewhere, in a step after
-  your range or in another unit. The plan put it there: here it is judged
-  without the criteria it was planned with, and whoever builds it there finds
-  it done or builds it again. Work outside the unit's scope that no step of
-  the plan assigns, or that goes against a decision, is a blocker above.
-- **A criterion with no test**, where the step's "Verified by" runs tests in
-  the repository (a test command, or tests by name): nothing would notice a
-  later change that undoes it.
+  your range or in another unit, or work inside the unit's scope that a step
+  of your range leaves out under "Not in this step" and no step of your range
+  takes up. The plan did not put it here: it has no criteria to be judged by
+  here, and a step that takes it up finds it done or builds it again. Work
+  outside the unit's scope that no step of the plan assigns, or that goes
+  against a decision, is a blocker above.
+- **A criterion with no test**, where the step's "Verified by" names a test
+  command or tests by name: nothing would notice a later change that undoes
+  it. "The recorded checks" alone does not count: the session that started
+  you already checks that each criterion has a test when it attests a step.
 
 ## Left out
 
-- A criterion the plan checks outside the repository's diff (a script outside
-  the repository, a run, the user's eyes): the session that started you
-  checks it when it attests the step.
+- Whether a check outside what you can read passes: a script outside the
+  repository, how a run goes, what the user sees. The session that started
+  you sees those when it attests the step. What the code must do for such a
+  criterion is still yours to check against the diff.
+- What the decisions and criteria do not settle: the builder chose it, its
+  report lists the choice for the PR, and another way you would prefer is no
+  decision gone against.
 - Whether code that sets out to meet a criterion gives the right result on
   its inputs: a second critic reads the same diff for that, and each reads
   more closely for having one question.
