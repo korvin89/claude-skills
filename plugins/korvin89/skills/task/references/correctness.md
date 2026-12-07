@@ -40,11 +40,14 @@ and checking it costs more than it can save.
   changes) nor newly makes reachable (old code it now runs, or now feeds
   inputs or results it never got before). The unit did not write them, and
   fixing them is outside its scope.
-- Whether the diff does what `brief.md` and the plan decided: a second critic
-  reads the same diff for that, and each reads more closely for having one
-  question.
-- What linters, type checkers and the check commands report: they run before
-  every push, and the push waits for them.
+- Whether a criterion is there at all, a decision is followed, work is in its
+  place, or a behaviour has any test: a second critic reads the same diff for
+  these, and each reads more closely for having one question. A wrong result
+  on a criterion's path stays yours.
+- What the repository's linters and type checkers report, as their
+  configuration in the repository shows: the check commands run them before
+  every push, and the push waits for them. A wrong result traced with its
+  input is still raised, even where a tool might flag a symptom of it.
 - Readability, naming, style, structure and nits: they change nothing the
   code does.
 
