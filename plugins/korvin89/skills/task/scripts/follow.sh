@@ -54,8 +54,8 @@
 #   user            never by itself: the user's word, then task.sh unpark
 # Park ids: ci:<pr>:<check>, conflict:<pr>, a trigger's comment id; and with
 # the lift `user` the calls to the user, which wait in `parked` of the status
-# and wake nothing: question:<unit>:<step> (a builder's question; for a fix,
-# the step is fix-<n>), stop:<unit>:<step>, review:<unit>:<step>,
+# and wake nothing: question:<unit>:<step> (a step's questions in one entry;
+# for a fix, the step is fix-<n>), stop:<unit>:<step>, review:<unit>:<step>,
 # check:<unit>:<name> (a busy resource; a paid check skipped while the
 # user was away is told, not parked), cap:<unit>:<what> (a spent retry cap:
 # ci-<check>, builder-<step>, watcher), ready:<pr> (the PR is ready; READY

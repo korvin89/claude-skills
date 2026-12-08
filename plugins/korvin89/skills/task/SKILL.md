@@ -277,11 +277,12 @@ Then, for each step in order:
 
    Record its id: `task.sh step agent <key> <unit> <step> <id>`. It ends with
    `DONE`, `QUESTIONS` or `BLOCKED` and the report path: read the report.
-2. **Questions.** A rung-5 question in the report that `brief.md` already
-   answers (a decision of the user's): answer the same builder. The rest are
-   calls, `question:<unit>:<step>`, each with the builder's default; record
-   each answer with `task.sh decision <key>`, then answer the builder.
-   Meanwhile the unit's later steps wait; other units go on.
+2. **Questions.** A rung-5 question in the report that `brief.md` answers (a
+   decision of the user's): answer the same builder. The rest, numbered with
+   the builder's defaults, are one call, `question:<unit>:<step>`: the step
+   waits on them all. A later one (2.3) re-parks the id with the whole list,
+   as `park` replaces it. Record each answer with `task.sh decision <key>`,
+   then answer the builder. Meanwhile the unit waits; others go on.
 
    **Continuing a builder** — an answer, findings, a remark — is
    `SendMessage` to the id in the registry (`builder` in `task.sh steps`),
