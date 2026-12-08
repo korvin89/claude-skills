@@ -24,8 +24,9 @@
 #     CONFLICTS <pr>          the base conflicts
 #     CI_FAILED <pr> <checks> failed checks, none of them parked on this head
 #     CI_DONE <pr>            every check passed on the head (announced once per head)
-#     COMMENTS <pr> <n>       n unhandled triggers (see threads.sh), once they
-#                             stop changing for --quiet seconds
+#     COMMENTS <pr> <n>       n unhandled triggers — threads.sh's valid,
+#                             commands, bots and ai — once they stop changing
+#                             for --quiet seconds
 #     AUTH … / ERROR …        as in lib/watch.sh
 #     REPLACED                a newer watch of this task took over (exit 0)
 #   The watch runs until it has something to say; polls back off from
@@ -51,9 +52,11 @@
 # cap:<unit>:<what> (a spent retry cap: ci-<check>, builder-<step>, watcher),
 # ready:<pr> (the PR is ready; READY or MERGED lifts it too), and
 # ask:<unit>:<slug> for the other questions (env, conflict, closed, draft,
-# auth). The watcher reads no `user` lift, so a call about a check, a
-# conflict or a trigger is a park of its own, beside the head: or comment:
-# park that keeps that event quiet.
+# auth, thread-<root id> — an AI thread whose finding is unclear). The
+# watcher reads no `user` lift, so a call about a check, a conflict or a
+# trigger is a park of its own, beside the head: or comment: park that keeps
+# that event quiet — for an unclear AI thread, its root id parked on
+# comment:<mine>.
 #
 # Exit codes: 0 ok · 1 GitHub error · 4 bad usage · 9 the task is driven by
 #             another session
@@ -156,7 +159,7 @@ task_probe() {
     th="$(bash "$HERE/threads.sh" scan "$wt")" || return 1
     # Triggers parked on the head or the base stay quiet (comment: lifts are
     # handled by threads.sh itself).
-    ids="$(jq -r '(.valid + .commands + .bots)[].id' <<<"$th" | while IFS= read -r id; do
+    ids="$(jq -r '(.valid + .commands + .bots + .ai)[].id' <<<"$th" | while IFS= read -r id; do
              parked "$id" "$head" "$base" || printf '%s\n' "$id"; done)"
     n="$(printf '%s' "$ids" | grep -c . || true)"
     if [ "$n" -gt 0 ]; then
