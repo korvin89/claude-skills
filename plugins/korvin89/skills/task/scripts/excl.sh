@@ -43,7 +43,10 @@
 #                                    precondition, run the command with its
 #                                    output in <scratch>/excl-<unit>-<name>.log,
 #                                    record the result in the task ledger.
-#                                    --away: the user is not there
+#                                    --away: the user is not there. It writes
+#                                    one journal line, "<unit> · architect →
+#                                    check · <name>: passed", failed, busy
+#                                    (exit 12) or skipped (exit 13)
 #
 # The lock is the file ${XDG_STATE_HOME:-~/.local/state}/korvin89/exclusive.lock
 # ("<pid> <task>/<unit>/<check>"), held for the length of one run; one left by
@@ -170,7 +173,11 @@ case "$cmd" in
     [ -n "$c" ] || die 4 "No exclusive check $name in AGENTS.md of origin/$BASE."
     command="$(jq -r .command <<<"$c")"; free="$(jq -r '.free // empty' <<<"$c")"
     [ -n "$command" ] || die 4 "The exclusive check $name has no command."
+    # ran <result> — the run's journal line; busy <message> — it and exit 12.
+    ran() { task_journal "$KEY" "$UNIT" "architect → check" "$name: $1"; }
+    busy() { ran busy; die 12 "$1"; }
     if [ "$away" = yes ] && [ "$(jq -r .money <<<"$c")" = yes ]; then
+      ran skipped
       die 13 "$name spends money ($(jq -r '.spends // "see AGENTS.md"' <<<"$c")): it waits for the user."
     fi
     [ -z "$(git -C "$wt" status --porcelain)" ] || die 7 "$wt has uncommitted changes; an exclusive check runs at a commit."
@@ -184,17 +191,17 @@ case "$cmd" in
       pid=""; who=""
       read -r pid who < "$lock" 2>/dev/null || true
       # No owner yet: another run is taking it right now.
-      [ -n "$pid" ] || die 12 "Another exclusive check has just started on this machine; $name waits."
+      [ -n "$pid" ] || busy "Another exclusive check has just started on this machine; $name waits."
       if kill -0 "$pid" 2>/dev/null; then
-        die 12 "Another exclusive check is running on this machine ($who, pid $pid); $name waits."
+        busy "Another exclusive check is running on this machine ($who, pid $pid); $name waits."
       fi
       rm -f "$lock"
-      take || die 12 "Another exclusive check has just started on this machine; $name waits."
+      take || busy "Another exclusive check has just started on this machine; $name waits."
     fi
     trap 'rm -f "$lock"' EXIT
 
     if [ -n "$free" ] && ! (cd "$wt" && bash -c "$free") >/dev/null 2>&1; then
-      die 12 "The resource $name needs is busy (\`$free\` failed); it is freed only by the user's word."
+      busy "The resource $name needs is busy (\`$free\` failed); it is freed only by the user's word."
     fi
     log="$(task_dir "$KEY")/excl-$UNIT-$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_').log"
     sha="$(git -C "$wt" rev-parse HEAD)"
@@ -204,9 +211,11 @@ case "$cmd" in
     ledger_update "$KEY" '.exclusive = ((.exclusive // {}) + {($id): {sha: $sha, rc: $rc, at: $at, log: $log}})' \
       --arg id "$UNIT/$name" --arg sha "$sha" --argjson rc "$rc" --arg at "$(date +%Y-%m-%dT%H:%M:%S)" --arg log "$log"
     if [ "$rc" != 0 ]; then
+      ran failed
       tail -n 40 "$log"
       die 10 "Exclusive check $name failed with exit $rc at $sha. Full log: $log"
     fi
+    ran passed
     printf 'passed %s at %s; log: %s\n' "$name" "$sha" "$log" ;;
 
   *) usage ;;

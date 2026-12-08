@@ -8,3 +8,7 @@
 
 # Logs / scratch
 *.log
+
+# claude plugin eval output
+plugins/*/evals/results/
+plugins/*/.evals-bin/

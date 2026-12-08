@@ -10,8 +10,9 @@
 #       tasks' worktrees and temp dirs;
 #     · the main session and any other sub-agent — the review scratch
 #       (<git-common-dir>/code-review) and temp dirs: they write no code.
-#     Never the user's own checkout. Only these tools are held: a file written
-#     through a Bash redirection is not seen;
+#     Never the user's own checkout. Only these tools are held here: a file
+#     written through Bash is not seen, except that a builder's Bash is held
+#     to its worktree (below);
 #   - Bash:
 #     · no raw `git push` (push.sh does it), no history rewrites or discards
 #       (rebase, reset --hard, stash, clean, commit --amend), no branch or
@@ -26,6 +27,29 @@
 #     · a sub-agent never runs the installed task scripts (the directory this
 #       file is in): pushes, PRs, threads and the registry are the main
 #       session's. Copies of them inside a worktree are ordinary files;
+#     · a builder's call starts in a task worktree and names no path in the
+#       user's checkout: each Bash call of a sub-agent starts in the session's
+#       working directory — usually the user's checkout, but a worktree once
+#       the main session's own cd has gone there — and a relative path, or a
+#       file an interpreter or a redirection writes, lands where it starts.
+#       After leading whitespace and variable assignments, a call that opens
+#       with `cd <dir>` starts in a worktree when it is followed by &&, ;, ||,
+#       a newline or its end and <dir>, quoted or not, is an existing task
+#       worktree or a dir below one; one that opens with `git -C <dir>` when
+#       <dir>, quoted or not, is a task worktree; any other call when the
+#       hook's cwd is a task worktree or a dir below one. Dirs are resolved,
+#       so `..` and symlinks count where they lead, and a sibling under
+#       <main>.worktrees/ that is no task's does not count. (Claude Code drops
+#       a leading `cd` into the cwd itself before the hook sees the call.) A
+#       call names the checkout when it holds the main worktree's path — as
+#       git spells it, or as the session's cwd does — followed by /,
+#       whitespace, a quote, a shell operator or its end; <main>/.git/ (git's
+#       dir: the scratch, the evidence) does not count unless the path climbs
+#       out with `..`. The report put below passes as before; other rules above
+#       still apply. What stays open: a script, or a later statement, that
+#       changes into the checkout by itself (`cd ..`, a path through a
+#       variable), and a statement after `git -C <worktree> …`, which runs
+#       where the call started;
 #     · one command is data, not commands, and is not searched: a quoted
 #       heredoc piped into the installed task.sh put / decision, as the only
 #       statement —
@@ -35,41 +59,142 @@
 #       own report-*.md.
 #   Quotes count as command separators, so `bash -c 'git push'` is caught; a
 #   message that merely mentions such a command is not.
-# With no active task for this session it says nothing and every call goes
-# through as usual. It never fails a call by crashing: errors allow.
+# A move. A session that goes to the background (/bg, or by accident) goes on
+# under a new session id, and `active` still names the old one. When no
+# `active` names this session but another session's task is active in this
+# repository, and this session continues that one (continued-in records in
+# the transcripts, session.sh), the guard moves `active` here (temp file +
+# mv), writes a journal line and enforces as for the active task. The lock
+# moves with it: "<session> <CLAUDE_PID> <epoch>", the pid of the session's
+# Claude process, which is the hook's parent and in its environment. So a
+# third session finds a live driver and gets exit 9, where a lock still
+# naming the old holder would read as gone or not driving and let it take
+# the task; this session's task scripts find the lock theirs (task_lock).
+# Without CLAUDE_PID only `active` moves, and the lock follows on the next
+# task script. The main session is told, once: as additionalContext on an
+# allowed call, appended to the reason on a denied one — the task moved here
+# from <old>, whether the lock moved too, and, when a watcher was armed
+# (watch-task.pid), that it belongs to the old session and is re-armed with
+# follow.sh watch <key>. A sub-agent's call that makes the move leaves
+# <scratch>/moved with the old id instead, and the main session's next call
+# here gets the notice and removes the file. The old session continues
+# nothing, so it gets no opinion.
 #
-# Input: the hook JSON on stdin (session_id, cwd, tool_name, tool_input, and
-# inside a sub-agent agent_id, agent_type).
-# Output: nothing (no opinion), or a PreToolUse deny decision.
+# With no active task for this session, and none it continues, it says
+# nothing and every call goes through as usual; a repository with no active
+# task costs it nothing more than that. Another session's active task costs
+# one transcript read (tail + sed) per task per call; a builder's Bash call, a
+# git worktree list and a few path resolutions. It never fails a call by
+# crashing: errors allow.
+#
+# Input: the hook JSON on stdin (session_id, transcript_path, cwd, tool_name,
+# tool_input, and inside a sub-agent agent_id, agent_type).
+# Output: nothing (no opinion), a PreToolUse deny decision, or the move's
+# notice as additionalContext.
 
 set -u
 input="$(cat)"
+notice=""
+# deny <reason> / allow — the decision; the move's notice rides on either.
 deny() {
-  jq -n --arg r "$1" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
+  local r="$1"
+  [ -z "$notice" ] || r="$r
+$notice"
+  jq -n --arg r "$r" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
   exit 0
+}
+allow() {
+  [ -z "$notice" ] || jq -n --arg c "$notice" '{hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $c}}'
+  exit 0
+}
+# tell <task dir> <old session id> — add the move's notice for the main session.
+tell() {
+  local key="${1##*/task-}" n lh=""
+  [ ! -f "$1/lock" ] || read -r lh _ < "$1/lock" || true
+  n="Task $key moved to this session from ${2:0:8} (the session went to the background or was continued): the guard holds its rules here now"
+  if [ "$lh" = "$session" ]; then n="$n, and the task's lock is this session's."
+  else n="$n, and the lock follows on the next task script."; fi
+  [ ! -f "$1/watch-task.pid" ] \
+    || n="$n The watcher armed before the move belongs to the old session: re-arm it now with follow.sh watch $key, which replaces it."
+  notice="${notice:+$notice }$n"
 }
 
 command -v jq >/dev/null 2>&1 || exit 0
 # One jq for the fields every call needs: this runs in every session.
-{ IFS= read -r session; IFS= read -r cwd; IFS= read -r tool; IFS= read -r agent; IFS= read -r agent_type; } < <(
-  jq -r '.session_id // "", .cwd // "", .tool_name // "", .agent_id // "", .agent_type // ""' <<<"$input" 2>/dev/null)
+{ IFS= read -r session; IFS= read -r cwd; IFS= read -r tool; IFS= read -r agent; IFS= read -r agent_type
+  IFS= read -r transcript; } < <(
+  jq -r '.session_id // "", .cwd // "", .tool_name // "", .agent_id // "", .agent_type // "", .transcript_path // ""' \
+    <<<"$input" 2>/dev/null)
 builder=no
 [ -n "$agent" ] && [ "$agent_type" = "korvin89:builder" ] && builder=yes
 [ -n "$session" ] && [ -n "$cwd" ] || exit 0
 common="$(cd "$cwd" 2>/dev/null && git rev-parse --git-common-dir 2>/dev/null)" || exit 0
 root="$(cd "$cwd" && CDPATH='' cd -P -- "$common" && pwd -P)/code-review" || exit 0
 
-# The worktrees of the tasks this session drives, one per line; none → no opinion.
-grep -lx "$session" "$root"/task-*/active >/dev/null 2>&1 || exit 0
-active="$(for f in "$root"/task-*/active; do
-            [ -f "$f" ] && [ "$(cat "$f")" = "$session" ] && jq -r '.units[].worktree // empty' "${f%/active}/task.json"
-          done 2>/dev/null)"
+# The tasks active in this repository, read in the shell: the dirs of this
+# session's (mine) and the `active` files of other sessions' (others).
+mine=""; others=""
+for f in "$root"/task-*/active; do
+  [ -f "$f" ] || continue
+  a=""; IFS= read -r a < "$f" || true
+  [ -n "$a" ] || continue
+  if [ "$a" = "$session" ]; then mine="$mine${f%/active}"$'\n'; else others="$others$f"$'\n'; fi
+done
+# None here, but this session may continue the one another task is active in:
+# then the task moves here (see "A move"). Otherwise no opinion.
+if [ -z "$mine" ]; then
+  [ -n "$others" ] || exit 0
+  here="$(dirname "$0")"; . "$here/session.sh" && . "$here/journal.sh" || exit 0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    holder=""; IFS= read -r holder < "$f" || true
+    session_continues "$session" "$holder" "$transcript" || continue
+    d="${f%/active}"; mine="$mine$d"$'\n'
+    # One call moves it and tells: parallel calls of this session (builders)
+    # find the claim taken, or `active` moved already, and only enforce.
+    mkdir "$d/active.lock" 2>/dev/null || continue
+    now=""; IFS= read -r now < "$f" || true
+    if [ "$now" = "$holder" ] && printf '%s\n' "$session" > "$f.$$" && mv -f "$f.$$" "$f"; then
+      # The lock comes along, with this session's Claude process (the hook's
+      # parent, CLAUDE_PID). Left to the next task script, it would name the
+      # old holder for as long as a builder runs, and a third session would
+      # find that holder gone or not driving and take the task over. The same
+      # holder keeps its epoch, as in task_lock.
+      case "${CLAUDE_PID:-}" in
+        ""|*[!0-9]*) ;;
+        *) lh=""; le=""
+           [ ! -f "$d/lock" ] || read -r lh _ le _ < "$d/lock" || true
+           [ "$lh" = "$session" ] && [ -n "$le" ] || le="$(date +%s)"
+           printf '%s %s %s\n' "$session" "$CLAUDE_PID" "$le" > "$d/lock.$$" && mv -f "$d/lock.$$" "$d/lock" ;;
+      esac
+      journal_add "$d" "$session" - "session $(journal_session "$holder") → session $(journal_session "$session")" \
+        "task moved here (continued)"
+      if [ -n "$agent" ]; then printf '%s\n' "$holder" > "$d/moved"; else tell "$d" "$holder"; fi
+    fi
+    rm -f "$f.$$" "$d/lock.$$"; rmdir "$d/active.lock" 2>/dev/null
+  done <<<"$others"
+  [ -n "$mine" ] || exit 0
+fi
+# A sub-agent's call moved a task here: the main session hears of it now.
+if [ -z "$agent" ]; then
+  while IFS= read -r d; do
+    [ -n "$d" ] && [ -f "$d/moved" ] || continue
+    old=""; IFS= read -r old < "$d/moved" || true
+    rm -f "$d/moved"
+    tell "$d" "$old"
+  done <<<"$mine"
+fi
+
+# The worktrees of the tasks this session drives, one per line.
+active="$(while IFS= read -r d; do
+            [ -n "$d" ] && jq -r '.units[].worktree // empty' "$d/task.json"
+          done <<<"$mine" 2>/dev/null)"
 list="$(printf '%s' "$active" | tr '\n' ',' | sed 's/,$//')"
 
 case "$tool" in
   Edit|Write|MultiEdit|NotebookEdit)
     path="$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")"
-    [ -n "$path" ] || exit 0
+    [ -n "$path" ] || allow
     case "$path" in /*) ;; *) path="$cwd/$path" ;; esac
     dir="$(dirname "$path")"
     while [ ! -d "$dir" ] && [ "$dir" != / ]; do dir="$(dirname "$dir")"; done
@@ -78,9 +203,9 @@ case "$tool" in
     # What the caller may write first; then never the user's checkout, wherever
     # it lives; then temp dirs.
     if [ "$builder" = yes ]; then
-      while IFS= read -r ok; do [ -n "$ok" ] && inside "$ok" && exit 0; done <<<"$active"
+      while IFS= read -r ok; do [ -n "$ok" ] && inside "$ok" && allow; done <<<"$active"
     else
-      inside "$root" && exit 0
+      inside "$root" && allow
       while IFS= read -r ok; do
         [ -n "$ok" ] && inside "$ok" \
           && deny "A task is active in this session and you write no code: $path is in a task worktree, where only the korvin89:builder sub-agent edits. Give the change to a builder."
@@ -88,7 +213,7 @@ case "$tool" in
     fi
     main="$(cd "$cwd" && git worktree list --porcelain 2>/dev/null | awk '/^worktree / { print substr($0, 10); exit }')"
     if [ -n "$main" ] && ! inside "$main"; then
-      for ok in "${TMPDIR:-/tmp}" /tmp /private/tmp /private/var/folders; do inside "$ok" && exit 0; done
+      for ok in "${TMPDIR:-/tmp}" /tmp /private/tmp /private/var/folders; do inside "$ok" && allow; done
     fi
     [ "$builder" = no ] \
       || deny "You edit only inside the task's worktrees ($list). $path is outside them; your report goes through the command your brief gives."
@@ -116,8 +241,8 @@ case "$tool" in
       tag="${put##*<<\'}"; tag="${tag%\'}"; put="${put%% <<*}"
       body="${raw#*$'\n'}"
       if [ "${raw##*$'\n'}" = "$tag" ] && [ "$body" != "$tag" ] && ! printf '%s\n' "${body%$'\n'*}" | grep -Fxq -- "$tag"; then
-        [ -z "$agent" ] && exit 0
-        printf '%s' "$put" | grep -Eq '^put +[A-Za-z0-9._-]+ +report-[A-Za-z0-9._-]+\.md$' && exit 0
+        [ -z "$agent" ] && allow
+        printf '%s' "$put" | grep -Eq '^put +[A-Za-z0-9._-]+ +report-[A-Za-z0-9._-]+\.md$' && allow
         deny "A sub-agent puts only its own report into the task's scratch: task.sh put <key> report-….md."
       fi
     fi
@@ -159,6 +284,88 @@ case "$tool" in
            || has '[[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|$)'; then
         deny "GitHub REST writes are blocked while a task is active (fields or --input make gh api POST): use the task scripts."
       fi
-    fi ;;
+    fi
+
+    # The builder's call starts in a task worktree and names no path in the
+    # user's checkout (see the header).
+    [ "$builder" = yes ] || allow
+    # lead_path <text> — the path <text> opens with, quoted or not, in $p, and
+    # what follows it in $rest.
+    lead_path() {
+      case "$1" in
+        \"*) p="${1#\"}"; case "$p" in *\"*) ;; *) return 1 ;; esac; rest="${p#*\"}"; p="${p%%\"*}" ;;
+        \'*) p="${1#\'}"; case "$p" in *\'*) ;; *) return 1 ;; esac; rest="${p#*\'}"; p="${p%%\'*}" ;;
+        *) p="${1%%[[:space:]\"\'\;\&\|\<\>\(\)\`\$\\]*}"; rest="${1#"$p"}" ;;
+      esac
+      [ -n "$p" ]
+    }
+    # worktree_dir <path> [exact] — <path>, taken from the hook's cwd, is an
+    # existing dir: a task worktree, or (unless exact) a dir below one.
+    worktree_dir() {
+      local r w wt
+      case "$1" in -*) return 1 ;; esac
+      r="$(cd "$cwd" 2>/dev/null && CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P)" || return 1
+      while IFS= read -r wt; do
+        [ -n "$wt" ] || continue
+        w="$(CDPATH='' cd -P -- "$wt" 2>/dev/null && pwd -P)" || continue
+        case "$r" in "$w") return 0 ;; "$w"/*) [ -n "${2:-}" ] || return 0 ;; esac
+      done <<<"$active"
+      return 1
+    }
+    # names <dir> — the call holds <dir> followed by /, whitespace, a quote, a
+    # shell operator or its end; <dir>/.git/… only when it climbs out with `..`.
+    names() {
+      local s="$raw" w
+      [ -n "$1" ] || return 1
+      while :; do
+        case "$s" in *"$1"*) s="${s#*"$1"}" ;; *) return 1 ;; esac
+        case "$s" in
+          /.git/*) w="${s%%[[:space:]\"\'\;\&\|\<\>\(\)\`]*}"; case "$w/" in */../*) return 0 ;; esac ;;
+          ''|/*|[[:space:]\"\'\;\&\|\<\>\(\)\`]*) return 0 ;;
+        esac
+      done
+    }
+    how="Start the call in your worktree: cd <worktree> && … (or git -C <worktree> …); the task's worktrees: $list."
+    main="$(cd "$cwd" && git worktree list --porcelain 2>/dev/null | awk '/^worktree / { print substr($0, 10); exit }')"
+    real=""; [ -z "$main" ] || real="$(CDPATH='' cd -P -- "$main" 2>/dev/null && pwd -P)"
+    at="$(CDPATH='' cd -P -- "$cwd" 2>/dev/null && pwd -P)"
+    # Where the call starts: where its leading cd goes, the worktree its
+    # leading git -C names, or, with neither, the hook's cwd — the session's
+    # working directory, which the main session's own cd may have left in a
+    # worktree (Claude Code then drops a builder's `cd <that worktree> &&`).
+    s="${raw#"${raw%%[![:space:]]*}"}"
+    assign="^[A-Za-z_][A-Za-z0-9_]*=(\"[^\"]*\"|'[^']*'|[^[:space:]\"'])*[[:blank:]]+"
+    while [[ "$s" =~ $assign ]]; do s="${s:${#BASH_REMATCH[0]}}"; done
+    is_cd='^cd($|[^A-Za-z0-9_./=-])'; is_gc='^git[[:blank:]]+-C($|[[:space:]])'
+    start=no; off=""
+    if [[ "$s" =~ $is_cd ]]; then
+      off="its leading cd does not take the call into a task worktree"
+      if [[ "$s" =~ ^cd[[:blank:]]+ ]] && lead_path "${s:${#BASH_REMATCH[0]}}"; then
+        rest="${rest#"${rest%%[![:blank:]]*}"}"
+        case "$rest" in ''|'&&'*|';'*|'||'*|$'\n'*) worktree_dir "$p" && start=yes ;; esac
+      fi
+    elif [[ "$s" =~ $is_gc ]]; then
+      off="its leading git -C does not name a task worktree"
+      if [[ "$s" =~ ^git[[:blank:]]+-C[[:blank:]]+ ]] && lead_path "${s:${#BASH_REMATCH[0]}}"; then
+        case "$rest" in ''|[[:space:]]*) worktree_dir "$p" exact && start=yes ;; esac
+      fi
+    else
+      worktree_dir . && start=yes
+    fi
+    if [ "$start" != yes ]; then
+      worktree_dir . \
+        && deny "This call starts in a task worktree ($cwd), but $off: a relative path, or a file a command writes, would land outside your worktree. Run the command from where it starts, or cd <worktree> && …; the task's worktrees: $list."
+      where="not a task worktree"
+      [ -z "$real" ] || case "$at" in "$real"|"$real"/*) where="the user's checkout, not a task worktree" ;; esac
+      deny "This call starts in $cwd, the session's working directory, which is $where: a relative path, or a file a command writes, would land there${off:+; $off}. $how"
+    fi
+    [ -n "$main" ] || allow
+    # The checkout as git spells it, and as the session's cwd does when that
+    # is the same dir under another name (/tmp and /private/tmp).
+    as_cwd=""; [ "$at" != "$real" ] || as_cwd="$cwd"
+    for m in "$main" "$real" "$as_cwd"; do
+      names "$m" \
+        && deny "This call names the user's checkout ($m): it is not yours — its files are not your worktree's, and a command there may write into them. Use the same path inside your worktree. $how"
+    done ;;
 esac
-exit 0
+allow

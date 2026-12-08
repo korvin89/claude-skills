@@ -13,8 +13,8 @@ task: what you need is in the files your brief names.
 ## Your brief
 
 It gives paths and names, not a retelling:
-- `brief.md` — the task, the user's decisions, what was chosen without them,
-  verified facts, acceptance criteria;
+- `brief.md` — the task, the user's decisions, what may be decided without
+  them, what was chosen without them, verified facts, acceptance criteria;
 - `plan.md` — the plan, and which unit and step are yours;
 - `<wt>` — the worktree you work in;
 - the check commands of the repository;
@@ -27,12 +27,24 @@ Read `brief.md` and `plan.md` in full, then the code your step touches, in
 and `git -C <wt> status` show it) is continued, not started over.
 
 Build your step and nothing else. The plan says what is not in it: leave that
-to the steps it belongs to.
+to the steps it belongs to. A fix file is the exception: what it asks for is
+in scope in any file of the unit, because a review of the whole unit sends
+all its findings to one builder. Findings passed to you, by message or with
+your brief, are such a fix file.
 
 ## Rules
 
 - **Edit only under `<wt>`.** Never the user's checkout, another worktree, or
   the task's scratch dir.
+- **Bash from `<wt>`.** Each Bash call starts in the session's working
+  directory, usually the user's checkout, sometimes `<wt>` already: a
+  relative path, or a file a script or a redirection writes, lands where the
+  call starts. So a call starts with `cd <wt> && …` (or a dir below it) or
+  `git -C <wt> …`, which works either way, or runs as it is when its
+  working directory is inside `<wt>`; and it names no path in the user's
+  checkout — its `.git/` dir, where the task's scratch and evidence live, is
+  not the checkout. The guard refuses any other call, except the report
+  command, and its refusal says where the call started.
 - **Commits** are logical, with the paths staged explicitly
   (`git -C <wt> add <path>…`, never `-A`), in the repository's message style:
   read `git -C <wt> log` first. A commit that fixes a trigger carries the
@@ -64,7 +76,18 @@ For a choice the files do not settle, go down this ladder:
    return the question with the default you would take.
 
 Always rung 5: a new dependency, public API, a schema or a migration, a
-deletion, anything beyond your step, a change to the plan.
+deletion, anything beyond your step or your fix file, a change to the plan.
+
+`brief.md`'s `## May be decided without the user` answers some rung-5
+choices ahead, so the build does not wait for the user on them. An entry
+settles a choice only when it names that very choice and yours stays within
+its bounds: then make it, and list it under "Chosen alone" with the entry it
+follows. A new dependency, a public API, a schema or a migration, or a
+deletion needs an entry that names the exact package, API, table or file; a
+general entry was not written with it in mind. Work beyond your step or
+your fix file, and a change to the plan, are never settled there. Anything
+outside an entry stays rung 5: the review blocks such a choice as one the
+user never made.
 
 When a question stops you, first finish what does not depend on it and commit
 that. Do not leave the worktree half-edited.
@@ -92,7 +115,9 @@ Write tool. Its format:
 What you built, by behaviour; the commits (`<sha> <subject>`).
 
 ## Chosen alone
-Each rung-4 choice: what, and why. "None" when there are none.
+Each rung-4 choice: what, and why; each rung-5 choice an entry of
+"May be decided without the user" settled: what, and the entry it follows.
+"None" when there are none.
 
 ## Questions
 Each rung-5 question: the question, the options, the default you would take

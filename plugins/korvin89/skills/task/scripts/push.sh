@@ -2,10 +2,11 @@
 #
 # push.sh — the only way a task pushes. In the unit's worktree, in order:
 #   0. refuse while a step of the unit is not attested (task.sh step attest),
-#      or a stop after a step is not released by the user: nothing unread
-#      is pushed. A unit without steps (an adopted PR) passes. HEAD is not
-#      compared with the last attested commit: fixes for review triggers come
-#      on top of it;
+#      a stop after a step is not released by the user, or — while the unit
+#      has no PR — the review that closes at its last step is not done
+#      (task.sh review done): nothing unread is pushed. A unit without steps
+#      (an adopted PR) passes. HEAD is not compared with the last attested
+#      commit: fixes for review triggers come on top of it;
 #   1. refuse uncommitted changes: everything pushed is committed;
 #   2. fetch the unit's branch; when it moved on the remote (the author pushed,
 #      "Commit suggestion", "Update branch"), merge it in — never rebase. On a
@@ -13,7 +14,8 @@
 #      (base.sh continue / abort), then run push.sh again;
 #   3. run the task's check commands (task.sh checks) at HEAD;
 #   4. push HEAD to refs/heads/<branch> of the unit's remote, fast-forward
-#      only: no --force, ever.
+#      only: no --force, ever. A push writes the journal line
+#      "<unit> · architect → github · pushed <sha7>".
 #
 # Usage: push.sh <worktree>
 #
@@ -23,7 +25,8 @@
 #             · 10 a check failed (its output tail is printed) · 11 the remote
 #             branch moved and merging it conflicts ("CONFLICT <path>" lines;
 #             the merge is in progress) · 12 the push was rejected; run again
-#             · 13 a step is not attested, or its stop not released
+#             · 13 a step is not attested, its stop not released, or the
+#             unit's review not done
 
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
@@ -41,10 +44,13 @@ if [ "$detached" != true ]; then
     || die 7 "$wt is not on its branch $branch; nothing pushed."
 fi
 
-# 0. Every step is attested and every stop released.
-jq -e ".units[$idx].steps // [] | all(.[]; .status == \"done\" and ((.stop | not) or .released != null))" \
+# 0. Every step is attested, every stop released, and before the PR the unit
+#    is reviewed (a stop's review is done before its release).
+jq -e ".units[$idx] | (.steps // []) as \$s
+        | all(\$s[]; .status == \"done\" and ((.stop | not) or .released != null))
+          and (.pr != null or (\$s | length) == 0 or \$s[-1].review.status == \"done\")" \
   "$(task_dir "$key")/task.json" >/dev/null \
-  || die 13 "A step of this unit is not attested, or the user has not released its stop (task.sh steps $key). Nothing pushed."
+  || die 13 "A step of this unit is not attested, the user has not released its stop, or the unit's review is not done (task.sh steps $key). Nothing pushed."
 
 # 1. Everything pushed is committed — and a merge needs a clean tree.
 [ -z "$(git -C "$wt" status --porcelain)" ] || die 7 "$wt has uncommitted changes (or a merge in progress); commit or resolve them first. Nothing pushed."
@@ -85,4 +91,5 @@ if [ "$(git -C "$wt" rev-parse --verify --quiet "$remote/$branch" || true)" = "$
   printf 'nothing to push: %s/%s is already at %s\n' "$remote" "$branch" "$sha"; exit 0
 fi
 git -C "$wt" push --quiet "$remote" "HEAD:refs/heads/$branch" || die 12 "Push of $branch was rejected; run push.sh again."
+task_journal "$key" "$(task_get "$key" ".units[$idx].slug")" "architect → github" "pushed ${sha:0:7}"
 printf 'pushed %s to %s/%s\n' "$sha" "$remote" "$branch"

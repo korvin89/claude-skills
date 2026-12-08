@@ -4,9 +4,9 @@ description: >-
   Takes one of the user's own tasks — a tracker key, a GitHub issue, their PR,
   or plain text — to a merged PR as an orchestrator: plans a small task itself
   (a larger one comes planned from the design skill), hands each step to a
-  builder sub-agent in a worktree next to the repository, has two critics
-  review the diff, attests it, opens a draft PR, and follows review comments
-  and CI until the merge. The user is the PR author.
+  builder sub-agent in a worktree next to the repository, attests each step,
+  has two critics review the unit before its push, opens a draft PR, and
+  follows review comments and CI until the merge. The user is the PR author.
 disable-model-invocation: true
 argument-hint: "[<tracker key> | <issue> | <PR> | \"<task text>\"]"
 allowed-tools: Read, Grep, Glob, Edit, Write, Bash, Agent, SendMessage, AskUserQuestion
@@ -16,8 +16,8 @@ allowed-tools: Read, Grep, Glob, Edit, Write, Bash, Agent, SendMessage, AskUserQ
 
 The user is the **author**. You take their task to a merged PR, and you write
 none of its code: `korvin89:builder` sub-agents write it, in a worktree next
-to the repository, never in the user's checkout. You hand out the steps, give
-the diffs to critics, read the result yourself and vouch for it. Every git and
+to the repository, never in the user's checkout. You hand out the steps, read
+each step's diff and vouch for it, and give each unit to critics. Every git and
 GitHub write of yours goes through the scripts below. While a task is active
 the plugin's guard hook (`scripts/guard.sh`) enforces this for you and for
 every sub-agent you start.
@@ -25,12 +25,12 @@ every sub-agent you start.
 Scripts in `${CLAUDE_SKILL_DIR}/scripts/`. Each one's header documents its
 subcommands and exit codes; read it before first use.
 - `task.sh` — resolve the input, the task registry, check commands, size,
-  units and steps, plan approval, decisions, parked and seen events,
-  activate/deactivate.
+  units, steps and reviews, plan approval, decisions, parked and seen events,
+  activate/deactivate, the journal.
 - `wt.sh` — create, adopt, bootstrap and finish a worktree.
 - `excl.sh` — exclusive checks: which are due, and running one.
-- `push.sh` — the only push. It refuses while a step is not attested, merges
-  a moved remote branch, runs the checks, and never forces.
+- `push.sh` — the only push. It refuses while a step or the unit's review is
+  not done, merges a moved remote branch, runs the checks, and never forces.
 - `base.sh` — merge the base in.
 - `pr.sh` — the draft PR and the agent block in its body.
 - `threads.sh` — what the discussion asks of you; draft replies; resolving.
@@ -76,8 +76,7 @@ plan; the user corrects it when approving.
 
 - Plan approval is mandatory at every size: the one mandatory synchronous
   stop before any code.
-- A builder, two diff critics and your attestation run at every size, small
-  included.
+- At every size you attest each step, and two critics review each unit.
 - This skill plans only a small task (Step 1). When a task turns out not to be
   small — it holds decisions, or more than one step — say so and offer
   `/korvin89:design <key>`; do not take the full path yourself.
@@ -99,10 +98,12 @@ plan; the user corrects it when approving.
   from `push.sh` and `excl.sh` — not from "tests passed" in a report.
 - **Draft only.** You never change draft/ready, merge, approve, or submit the
   user's review. The user moves the PR out of draft.
-- **Three sources may change code** after the plan — `threads.sh` finds them:
+- **Four sources may change code** after the plan — `threads.sh` finds them:
   - the user's `valid` in someone else's thread;
   - the user's `ai:` command;
-  - an allowlisted bot's thread (Copilot).
+  - an allowlisted bot's thread (Copilot);
+  - an AI thread: a finding marked `🤖 **AI generated**` by someone with
+    write access, once you confirm it in the code yourself.
 
   Review bodies, other people's comments and other bots are information for
   the user; you never act on them.
@@ -116,7 +117,13 @@ plan; the user corrects it when approving.
   - What you cannot do now goes to `task.sh park <key> <id> <lift> <note>`.
   - The user's decisions go to `task.sh decision <key>` (the text as a
     heredoc), which dates them into `brief.md`; `--chosen` for what was chosen
-    without them.
+    without them, `--ahead` for what a builder may decide without them.
+  - Who has the work is in the journal, which the user and a session taking
+    the task over read: the scripts write a line for each hand-off they see.
+    Add those they cannot see — a builder for a fix after the PR, a sub-agent
+    started again in place of one that is gone, the asking of a call (its
+    park journals itself), a severity changed in triage — with `task.sh
+    journal <key> --add <where> '<who> → <whom>' '<what>'`, worded as theirs.
 - **Only you write to GitHub**, only through the scripts. A builder commits;
   it never pushes.
 - **Never** — you or a builder:
@@ -132,14 +139,35 @@ plan; the user corrects it when approving.
   2. code and tests;
   3. repository conventions;
   4. a small reversible choice — make it and note it in the PR block;
-  5. a real choice — ask the user, with the default you would take;
-  6. park.
+  5. a real choice — a call to the user, with the default you would take.
 
   Always rung 5: new dependencies, public API, schemas or migrations,
   deletions, scope beyond the unit, plan changes. A builder stops at rung 5
-  and returns the question to you (Step 2.2). When the user is away (a
-  watcher woke you), a rung-5 question parks that unit instead of taking the
-  default.
+  and returns the question to you (Step 2.2).
+
+## Calling the user
+
+After the plan is approved the build may run in the background with nobody
+there, and each question halts a part of it. So the user is called for five
+reasons only: a question `brief.md` does not answer, a planned stop, a busy
+resource an exclusive check needs, a spent retry cap, the PR ready. A call
+is `task.sh park <key> <id> user "<question>"`, the id named where the call
+is made — it survives a crash, shows in the status, journals itself — then,
+once nothing else can move (other units, other steps), one `AskUserQuestion`
+for all the calls waiting: "Needs input" in agent view. On the answer,
+`task.sh unpark`, and `task.sh decision` when it is one. The rest is only
+told, in the session, the journal and the status: the PR opened, a broken
+base, info comments, threads awaiting the user's verdict, drafts not
+submitted, a paid check skipped, the cleanup left to the user.
+
+Retry caps — a spent one is a call, `cap:<unit>:<what>`:
+- the review's rework round: 1 (`task.sh` exit 8; *Unit review* 5);
+- CI per check: 3 fixes (`ci.sh fixes`), 2 reruns (`ci.sh rerun`): `ci-<check>`;
+- a sub-agent that ends in an error, not its reply (the stream watchdog's
+  600 s), starts again once with the same brief. A critic that fails again
+  is left out: the review goes on with the other role, and the triage and
+  the PR block name the role that did not run. A builder: `builder-<step>`;
+- a watcher's `ERROR`: armed again once, then `watcher`; `AUTH` is a question.
 
 ## Step 0 — What is the task
 
@@ -149,21 +177,10 @@ continue (or what the new task is), and stop.
 Otherwise run `task.sh resolve '<input>'` and branch on `kind`:
 - **`task`** — a key already tracked: go to *Resume*.
 - **`pr`** — the user's own PR only: refuse when `viewerDidAuthor` is false.
-  1. Confirm once with `AskUserQuestion`: «Взять PR в работу?».
-  2. Run `task.sh init pr-<N> pr <url> --url <url>` with the PR's title and
-     body as the brief on stdin.
-  3. Run `wt.sh adopt pr-<N> <url>`. If it warns that the worktree is
-     detached, relay that: the user's own checkout of that branch will fall
-     behind.
-  4. Record the checks as in Step 1.3; `push.sh` refuses without them.
-  5. Run `threads.sh scan` on the new worktree. The PR may already hold
-     `valid`s and commands from before. List them and ask which to act on;
-     `task.sh seen` the rest, so old history is not replayed.
-  6. Go to Step 3. An adopted PR has no plan and no steps: every change to it
-     is a fix (*A fix outside the steps*).
+  Otherwise adopt it: *Adopting a PR* in `references/follow.md`.
 - **`issue`, `tracker`, `text`**:
   - When `candidates` is not empty, ask whether one of them is this task
-    already: adopt its PR (as above) or start fresh.
+    already: adopt its PR (as for `pr`) or start fresh.
   - **Read the task.**
     - An issue: `gh issue view <N> --json title,body,comments`.
     - A tracker key: through the tracker skill the session has for such keys.
@@ -175,9 +192,16 @@ Otherwise run `task.sh resolve '<input>'` and branch on `kind`:
     stdin: the task, the acceptance criteria you derive from it, the source.
 
 Then run `task.sh activate <key>` and say in one line that edits now go only
-into the task's worktrees, and that «пауза» lifts this. Exit 9 from any task
-script means another live Claude session drives this task: stop, and tell the
-user to finish it there.
+into the task's worktrees, and that «пауза» lifts this.
+
+**Exit 9**, from `activate` or any task script: another live Claude session
+drives this task, and this one is not its continuation in the background.
+Take nothing over: two sessions driving one task would build and push over
+each other. Run `follow.sh status <key>` (it takes no lock), summarize it as
+for «статус» (Step 3), name the session that drives the task
+(`driver.session`; when it runs in the background, `claude attach` with its
+first 8 characters, the short id `claude agents` lists, opens it), and stop.
+Once that session is gone, `/korvin89:task <key>` here takes the task over.
 
 ## Step 1 — Plan (a new, small task)
 
@@ -198,7 +222,9 @@ user to finish it there.
    makes the task more than small, go back to 2.
 6. **Registry**, once approved: `task.sh size <key> small`,
    `task.sh unit <key> <unit>`, `task.sh step add <key> <unit> <step>`,
-   `task.sh approve <key>`.
+   `task.sh approve <key>`. Then show the block `task.sh permissions <key>`
+   prints, as `${CLAUDE_SKILL_DIR}/references/background.md` says: the user
+   is surely there now, and may not be once the build runs.
 
 **`plan.md`** — the builder and the critics read it, so the format is fixed:
 
@@ -228,18 +254,17 @@ commits: they do not wait for a merge on GitHub.
 
 A unit starts when it has no `after`, or its parent has merged. Work one unit
 at a time unless the units are independent and the user asked for parallel
-work; inside a unit the registry allows one step at a time. `task.sh steps
-<key>` says what is next for each unit.
+work. `task.sh steps <key>` says what is next for each unit.
 
 **Worktree** (once per unit). `wt.sh create <key> <unit>` prints `<wt>`. Then
 run `wt.sh bootstrap <wt>`: it installs dependencies and runs the repository's
-worktree setup. For `env-candidate` lines, ask once which files to copy, then
-`wt.sh copy-env <wt> <path>…`.
+worktree setup. For `env-candidate` lines, ask which files to copy — a call,
+`ask:<unit>:env` — then `wt.sh copy-env <wt> <path>…`.
 
 Then, for each step in order:
-
-1. **Builder.** `task.sh step build <key> <unit> <step>`, then spawn a new
-   `korvin89:builder` — a fresh one for every step — with a brief of paths:
+1. **Builder.** `task.sh step build <key> <unit> <step>`, then spawn a fresh
+   `korvin89:builder` for the step, described `builder: <unit>/<step>` (the
+   Agent `description`, which `/tasks` lists), with a brief of paths:
 
    ```
    Build step <step> of unit <unit>.
@@ -250,230 +275,196 @@ Then, for each step in order:
    report: bash "<the scripts dir, absolute>/task.sh" put <key> report-<unit>-<step>.md
    ```
 
-   Once it has an id, record it:
-   `task.sh step agent <key> <unit> <step> <id>`. Its last message is
-   `DONE`, `QUESTIONS` or `BLOCKED` and the report path; read the report.
-2. **Questions.** For each rung-5 question in the report:
-   - `brief.md` already answers it (a decision of the user's) — answer the
-     same builder and let it go on;
-   - otherwise it waits for the user. Questions go to them in one batch, not
-     one by one: collect them while other units build, and ask
-     (`AskUserQuestion`, each with the builder's default) once nothing else
-     can move, at a stop, or before the push. Record each answer with
-     `task.sh decision <key>`, then answer the builder.
-
-   The builder has already committed what does not depend on the question.
-   Later steps of the same unit are built on this one and wait for it; other
-   units go on. When the user is away, park instead:
-   `task.sh park <key> question:<unit>:<step> user "<question>"`.
+   Record its id: `task.sh step agent <key> <unit> <step> <id>`. It ends with
+   `DONE`, `QUESTIONS` or `BLOCKED` and the report path: read the report.
+2. **Questions.** A rung-5 question in the report that `brief.md` answers (a
+   decision of the user's): answer the same builder. The rest, numbered with
+   the builder's defaults, are one call, `question:<unit>:<step>`: the step
+   waits on them all. A later one (2.3) re-parks the id with the whole list,
+   as `park` replaces it. Record each answer with `task.sh decision <key>`,
+   then answer the builder. Meanwhile the unit waits; others go on.
 
    **Continuing a builder** — an answer, findings, a remark — is
    `SendMessage` to the id in the registry (`builder` in `task.sh steps`),
    with the path of a file in `<scratch>` that holds what you are passing.
-   When that builder is gone (the message fails), spawn a new one with the
-   step's brief plus that file — it continues from git and the report — and
-   record its id with `step agent`. Before passing findings or rework, run
-   `task.sh step build <key> <unit> <step>` again.
-3. **Critics.** `task.sh step review <key> <unit> <step>` writes the step's
-   diff and prints its path. Spawn **two** `korvin89:critic` agents in
-   parallel with the same brief:
-   `${CLAUDE_PLUGIN_ROOT}/skills/code-review/references/rubric.md`, the diff,
-   `brief.md` and `plan.md` with the step's criteria, and `<wt>` to read whole
-   files in. Ask for the rubric's finding format.
-
-   A finding both reported is high confidence: those go to the same builder,
-   in `findings-<unit>-<step>.md` — leave one out only when you can show from
-   the code that it is wrong, and say so in the report. When the builder is
-   done, review again. At most 2 rounds: on exit 8 the diff is
-   still written, and you go on to attest. Keep the other findings for the
-   report.
-4. **Attestation.** Read the step's diff in full (`task.sh step diff` gives a
-   fresh one) and compare it with the decisions and criteria in `brief.md`
-   and the step in `plan.md` — not with the builder's report. A mismatch goes
-   back to the builder as findings; then read the new diff. When the diff is
-   what was decided: `task.sh step attest <key> <unit> <step>`.
-5. **Exclusive checks** of the step (*Exclusive checks* below).
+   Before findings or rework, run `task.sh step build` again: it retires the
+   report, so the next one is about the new pass. When that builder is gone
+   (the message fails), spawn a new one, described as before, with the step's
+   brief plus that file — it continues from git — and record its id.
+3. **Attestation.** Read the diff of the step's current pass in full (`task.sh
+   step diff <key> <unit> <step>`) against the decisions and criteria in
+   `brief.md` and the step in `plan.md`, not against the report: the names,
+   signatures and formats the later steps use are the plan's, and each
+   criterion has a test that would fail without the code. Check each choice
+   the report makes under an entry of `## May be decided without the user`
+   against its bounds; a dependency, public API, schema or deletion needs an
+   entry naming it exactly. One that fails is a question nobody answered: ask
+   it as in 2.2, with the builder's choice as the default. A `checks:` command
+   the report shows failed or not run, or anything under "Not done", goes
+   back to the builder first; so does a mismatch, as findings, and then read
+   the new diff. When it is what was decided: `task.sh step attest`.
+4. **Review**, when `next` is now `review <step>`: *Unit review*.
+5. **Exclusive checks** of the step (*Exclusive checks* below); at a stop or
+   the last step, in the batch after the review.
 6. **Stop**, when the step has one (*Stops* below).
 
 **After the last step** (`next` is `push`):
 
-7. **Exclusive checks**, the batch for the whole unit.
+7. **Exclusive checks**, the batch for the whole unit (*Exclusive checks*).
 8. **Push.** `push.sh <wt>`.
-   - Exit 10: a check failed. It is a finding for the step whose files it
-     concerns (the last one when unclear): *Rework*, with `<scratch>/checks.log`
-     as the findings. Then push again.
-   - Exit 11: the PR branch moved on GitHub and merging it conflicts; the merge
-     is in progress (`CONFLICT <path>` lines). Resolve it like a base conflict
-     (Step 3), `base.sh continue <wt>`, then push again.
-   - Exit 12: the push was rejected (a race) — run it again.
-   - Exit 13: a step is not attested, or a stop is not released.
-   - Exit 4: no checks recorded — Step 1.3.
+   - Exit 10: a check failed — *Rework*, with `<scratch>/checks.log`, of the
+     step whose files it concerns (the last one when unclear); push again.
+   - Exit 11: the PR branch moved and merging it conflicts (`CONFLICT <path>`
+     lines): resolve it as the `CONFLICTS` line of `references/follow.md`
+     says, `base.sh continue <wt>`, push again.
+   - Exit 12: rejected (a race) — run it again; exit 4: no checks — Step 1.3.
+   - Exit 13: a step or the unit's review not done, or a stop not released.
    - Exit 7: uncommitted changes — the builder left them: back to it.
 9. **Draft PR.**
    - **Title:** modelled on `pr.sh titles`.
-   - **Block file**, summed over all the unit's steps:
-     - the task source: an issue gets `Closes #N` on the plan's last unit and
-       `Part of #N` on the others; a tracker key is plain text; a text task
-       gets nothing;
+   - **Block file** `pr-<unit>.md` (`task.sh put`), summed over the unit:
+     - the task source: `Closes #N` for an issue on the plan's last unit,
+       `Part of #N` on the others; a tracker key, plain text; a text task, none;
      - what changed, and why;
      - Testing:
        - what the checks cover;
        - exclusive checks: which ran and what they saw; which did not run,
-         each with its command;
-       - what the builders chose alone (their reports' "Chosen alone");
+         each with its command (*Exclusive checks*);
+       - what the builders chose alone: "Chosen alone" of each step's
+         `report-<unit>-<step>.md` and retired `report-<unit>-<step>.<n>.md`;
        - what nobody verified and what needs the user's eyes, as
          `- [ ] Manual step: …`, commands before UI clicks;
+     - "Not fixed — for you to decide", in the PR's language: one line per
+       item each step's `review-<unit>-<step>.md` leaves for the PR
+       (`🟠 should-fix · path:line — problem. Fix.`, `❓ question · …`), lines
+       as the critics read them. Later pushes do not re-check or regenerate it;
      - on the first unit, the plan and its change log.
    - Then `pr.sh create <wt> '<title>' <block-file>`. Exit 1: GitHub refused a
-     draft — stop and tell the user; never open a ready PR.
-10. **Report** in Russian: the PR link and what is in it; the same summary as
-    the block — checks, exclusive checks run and not run, the builders' own
-    choices, what is unverified; the critics' leftovers; and that nothing is
-    polled until they say «следи».
+     draft — a call, `ask:<unit>:draft`; never open a ready PR. Otherwise arm
+     the watcher (Step 3): from now on it follows the PR.
+10. **Report** in Russian: the PR link and the block's summary — checks,
+    exclusive checks run and not run, the builders' own choices, what is
+    unverified, what is not fixed — and that the watcher follows the PR.
+
+### Unit review
+
+Critics read a unit, not each step: the next step often changes a step's
+code, and decisions span the steps. `next` is `review <step>` once a stop or
+the unit's last step is attested; the review comes before that point's
+exclusive checks batch, which a rework would invalidate.
+1. `task.sh review start <key> <unit>` prints the diff since the previous
+   review: one path, or one per part.
+2. **Critics**, in one message: a `korvin89:critic` described `conformance:
+   <unit>/<step>`, its `Diff:` every part, and one described `correctness:
+   <unit>/<step>` per part (plus ` part <n>` if there are parts), its `Diff:`
+   that part alone. Each brief is this template filled in and nothing else —
+   not the builders' reports, not your notes — so the critic judges the code
+   against the decisions alone:
+
+   ```
+   Your role: ${CLAUDE_SKILL_DIR}/references/<conformance|correctness>.md — read it first.
+
+   Code: <wt>
+   Read and search the code only under this path: your working directory is
+   another checkout.
+
+   Task brief: <scratch>/brief.md
+   Plan: <scratch>/plan.md — unit <unit>, steps <the first step of the range> to <step>
+   Diff: <the path or paths task.sh review start printed, one per line>
+   ```
+
+3. **Triage.** Each finding is testimony: check it in the code first, then
+   `task.sh put <key> review-<unit>-<step>.md`: the blockers confirmed; for
+   the PR, the should-fix confirmed and what the code leaves open; what you
+   refuted, and why. It keeps the PR's items across sessions. A severity
+   changes only by a rule you check at attestation (Step 2.3) — a criterion's
+   test that fails without the code; the plan's names, signatures and
+   formats; the Never list — so triage neither waves through what attestation
+   refuses nor blocks on taste. A should-fix that shows one broken is a
+   blocker ("promoted: <rule>", in the round below); a blocker is a should-fix
+   only by that test ("demoted: <why the rule does not apply>"). Journal each.
+4. No blocker confirmed: `task.sh review done <key> <unit>`. Otherwise all
+   go in one pass to the builder of <step>, whatever files they touch:
+   `findings-<unit>-<step>.md`, `task.sh review rework <key> <unit>` (it
+   reopens the step; exit 8 on a second call), *Continuing a builder*. That
+   is the one round, with no critics: read the delta against the confirmed
+   blockers and attest it (Step 2.3) even when one is left, in the code or
+   under "Not done": it goes to 5, not back. All fixed: `review done`.
+5. **A blocker still there** goes to the user, not back to the builder: one
+   that missed it with the finding in hand will likely miss it again. Show
+   the blocker (path:line, how it fails), what the rework changed (commits)
+   and why it still fails (file:line in the delta), in a call
+   (`review:<unit>:<step>`, noted "awaiting answer: <blocker>") offering:
+   - «Ещё раунд» — re-put `findings-<unit>-<step>.md` with the user's hint
+     added and pass it (*Rework*); then check the delta again;
+   - «Открыть draft PR, блокер в описании» (at a stop: «Дальше, блокер в
+     описании PR») — `🔴 blocker · path:line — …` into the triage for the
+     PR, `review done`, and on;
+   - «Оставь, я сам» — `task.sh park <key> review:<unit>:<step> user "user
+     fixes: <blocker>"`, no PR; the user commits their fix in `<wt>`. Once
+     they are done and `<wt>` is clean: read `git -C <wt> diff <the step's
+     head> HEAD`, `review done`.
+
+   Independent units go on. Unpark when the review is done or goes another
+   round. While a review is under way, a plan change waits: `task.sh step
+   add` is refused.
 
 ### Rework
 
 A step that is already attested goes back to its builder when a remark at a
-stop changes it, an exclusive check fails, or `push.sh` fails a check:
-1. put what to fix into a file in `<scratch>`;
-2. `task.sh step build <key> <unit> <step>` — it reopens the step; the diff
-   now starts at the rework;
-3. pass the file to the step's builder (*Continuing a builder*);
-4. `task.sh step diff`, read it, and attest again. A rework of more than a
-   few lines gets a critics' round first. A rework that turned out to need no
-   change (a flaky check) is attested as it is.
+stop changes it, an exclusive check fails, or `push.sh` fails a check: put
+what to fix into a file in `<scratch>`, run `task.sh step build` (it reopens
+the step; its diff now starts at the rework), pass the file to the builder
+(*Continuing a builder*), and attest again (Step 2.3), with no critics. A
+rework that turned out to need no change (a flaky check) is attested as it is.
 
 ### Stops
 
-A step marked «Stop after» in the plan is where the next steps are built on
-something the user has to see with their own eyes — how an interface looks, a
-format, a public API — and redoing it later is expensive. The session sets
-them when cutting the plan; the user sees and corrects them when approving.
-`next` is `stop <step>` once such a step is attested:
-1. run the exclusive checks that have piled up (the batch);
+A step marked «Stop after» in the plan is where the next steps build on
+something the user has to see — how an interface looks, a format, a public
+API — and redoing it later is expensive; the user approved them with the
+plan. `next` is `stop <step>` once such a step is attested and reviewed:
+1. run the batch of exclusive checks (*Exclusive checks* below);
 2. show in Russian what is done and how to look at it, locally in `<wt>`:
    commands before clicks. Nothing is pushed and no PR is opened before the
    unit's last step;
-3. wait for the user's word.
+3. wait for the user's word — a call, `stop:<unit>:<step>`, noted what to
+   look at. That unit waits; independent units go on.
    - Go on: `task.sh step release <key> <unit> <step>`.
    - A remark that changes a decision: `task.sh decision <key>`, then
      *Rework*, and show the result again. When it changes the steps still to
      come, update `plan.md`, show the change, and on the user's word
      `task.sh step add` / `step drop` and `task.sh approve` again.
 
-When the user is away: `task.sh park <key> stop:<unit>:<step> user "<what to
-look at>"`. That unit waits; independent units go on.
-
 ### Exclusive checks
 
-Some checks cannot run beside others and cannot hide in `push.sh`: they open
-the application's window, spend money, or need a resource the user may be
-using. The repository declares them under `## Exclusive checks` in AGENTS.md
-of the base branch (format: the header of `excl.sh`). You run them — never a
-builder — one at a time, and judge by the output and the exit code.
+When `excl.sh list <wt>` has `checks` (it reads AGENTS.md from origin/<base>),
+read `${CLAUDE_SKILL_DIR}/references/exclusive-checks.md`: running them after
+a step, in the batch, and those still not run at the PR.
 
-- **After attesting a step:** `excl.sh due <wt> <step>`; for each check not
-  `passed`, `excl.sh run <wt> <name>` (add `--away` when the user is away).
-  - Exit 0: passed; the log path is printed.
-  - Exit 10: failed. Read the log. It is a finding for the step whose paths
-    the check covers (`steps` in `due`): *Rework* with the log, then run it
-    again.
-  - Exit 12: the resource is busy, or another exclusive check is running on
-    this machine. The check piles up; the steps go on.
-  - Exit 13: it spends money and the user is away. It piles up.
-- **The batch** — at a stop, and before the push: `excl.sh due <wt>` for the
-  whole unit; run every check not `passed`. For those whose resource is busy,
-  ask the user once to free it — one question naming all of them, not one
-  after every step. A busy resource is freed by the user's word and nothing
-  else: never close their application or kill their process.
-- **Still not run at the PR:** `task.sh park <key> check:<unit>:<name> user
-  "<command>"`, and the PR block lists it as not run, with the command.
-
-## Step 3 — Follow the PRs (on the user's command)
+## Step 3 — Follow the PRs
 
 | The user says | You do |
 |---|---|
 | «следи» · `watch` | run a pass, then arm the watcher unless one is running |
 | «синк» · `sync` | run a pass now; the watcher stays as it was |
-| «статус» · `status` | summarize `follow.sh status <key>` in Russian |
+| «статус» · `status` | summarize `follow.sh status <key>` in Russian: who drives the task (`driver`) and whether that session lives, the watcher, each unit's `next`, what waits for the user (`parked`), the journal's last lines. It takes no lock, so it works from any session |
 | «пауза» · `pause` | stop the watcher and `task.sh deactivate <key>`; «следи» resumes (and re-activates) |
 | «стоп» · `stop` | stop the watcher and deactivate. Nothing is deleted: worktrees and branches stay until their PRs merge |
 
-**Arm the watcher** with the Bash tool and `run_in_background: true`:
+**Arm the watcher** once a PR is open (Step 2.9) or adopted, and on «следи»,
+with the Bash tool, `run_in_background: true` and `timeout: 7200000` — the
+longest it takes for a background command; its default ends one after 10
+minutes, long before most reviews come in:
 `bash "${CLAUDE_SKILL_DIR}/scripts/follow.sh" watch <key>`. Use one watcher per
 task, and don't check on it between wake-ups. Stop it with the task-stop tool,
-or with `kill "$(cat <scratch>/watch-task.pid)"`.
+or with `kill "$(cat <scratch>/watch-task.pid)"`. A watcher armed before the
+session moved to the background, or by a session that is gone, no longer
+reports to you: arm a new one, and `follow.sh watch` replaces the old.
 
-| Watcher line | You do, then arm the watcher again |
-|---|---|
-| `MERGED <pr>` | Step 4 |
-| `CLOSED <pr>` | tell the user; ask what happens to units that depend on it |
-| `READY <pr>` | note it: CI now runs in full on that PR |
-| `CONFLICTS <pr>` | `base.sh merge <wt>`; exit 11 lists the conflicts. Resolve only those where one side is right for the whole file (lockfiles, generated files): `git -C <wt> checkout --theirs/--ours -- <path>`, `git -C <wt> add <path>`, then `base.sh continue <wt>` and `push.sh <wt>`. That is not writing code. Anything that needs lines merged by hand: `base.sh abort <wt>`, `task.sh park <key> conflict:<pr> head:<sha> "<why>"`, and ask the user |
-| `CI_FAILED <pr> <checks>` | per check, see *CI* below |
-| `CI_DONE <pr>` | every check that ran passed. Nothing pending in its discussion or manual steps → «PR готов, выводи из draft»; name the skipped checks (`summary.skipped`), which run once it is ready. Otherwise say what is left |
-| `COMMENTS <pr> <n>` | run a pass |
-| `AUTH …` / `ERROR …` / no line | relay it in one line; «следи» resumes. Don't re-arm |
-
-**A fix outside the steps.** After the PR is open — and on an adopted PR
-always — a code change answers a trigger and belongs to no step:
-1. put the trigger into `fix-<n>.md` — `<n>` is the comment id, or the
-   check's name with every character outside `A-Za-z0-9._-` turned into `_`:
-   the comment's text and the instruction after `valid`, or the failed check
-   and its log; and the trailer the commits must carry;
-2. spawn a `korvin89:builder` with the usual brief, `fix: <scratch>/fix-<n>.md`
-   in place of the step, and a report command that puts
-   `report-<unit>-fix-<n>.md`. An adopted PR has no `plan.md`: leave that
-   line out;
-3. read what it committed — `git -C <wt> log` and `git -C <wt> diff` over
-   `<remote>/<branch>..HEAD` — against the trigger, and check the trailer is
-   there. A mismatch goes back to the same builder;
-4. `push.sh <wt>`.
-
-**A pass.** Run `threads.sh scan <wt>` for each unit with an open PR:
-- **`valid`** — a fix: what the reviewer asked, refined by the instruction
-  after `valid`, with `Addresses: <id>`. The thread stays open: the reviewer
-  closes it. When the `valid` is `pending`, tell the user it is still in their
-  draft and must be submitted for the reviewer to see it.
-- **`commands`** — do what is asked:
-  - code → a fix with `Addresses: <id>`;
-  - a reply to a reviewer → `threads.sh reply` (a draft the user submits);
-  - a question to you → answer in the session.
-
-  Then run `task.sh seen` for the commands that needed no code.
-- **`bots`**:
-  - agree → a fix with `Addresses: <root id>`, then
-    `threads.sh resolve <wt> <thread>`;
-  - disagree → `threads.sh reply` with the reasoning (a draft), then
-    `task.sh seen` the root id.
-- **`waiting`** — list them for the user («ждут твоего вердикта»). Touch
-  nothing.
-- **`info`** — summarize what is new, then `task.sh seen` it.
-- **`pending` > 0** — remind the user to submit their draft review.
-
-Every reply to a reviewer is a draft from `threads.sh reply`. You never publish
-one.
-
-A trigger you cannot act on now (a rung-5 question while the user is away)
-is parked so it stops waking you: `task.sh park <key> <id> comment:<mine>
-"<question>"`, with `mine` from the scan. It comes back as soon as the user
-writes anything on the PR.
-
-**CI.** For each failed check:
-1. Read `ci.sh log <wt> <check>` and classify:
-   - **real failure** → a fix with `CI-fix: <check>`. Once `ci.sh fixes`
-     reaches 3, `task.sh park <key> ci:<pr>:<check> head:<sha> "<why>"` and
-     tell the user;
-   - **flake** → `ci.sh rerun <wt> <check>`. If it refuses (2 reruns already,
-     or not an Actions check), treat it as real;
-   - **base broken** (the same check fails on the base branch: `gh run list
-     --branch <base>`) → `task.sh park <key> ci:<pr>:<check> base:<base>
-     "<why>"`, `<base>` being `base` from `ci.sh state`. It wakes when the base
-     moves on GitHub; then `base.sh merge`;
-   - **passes locally** → `base.sh merge <wt>`, `push.sh <wt>`, and classify
-     again.
-2. Never "fix" CI by changing workflows, config or tests to pass (see
-   Never).
+Before the first pass or watcher line, read
+`${CLAUDE_SKILL_DIR}/references/follow.md`: what each watcher line asks of
+you, a fix outside the steps, a conflict, a pass over the threads, and CI.
 
 ## Step 4 — Merged
 
@@ -487,66 +478,23 @@ writes anything on the PR.
    - **clean up.** When every unit merged and every `finish` succeeded,
      nothing in the scratch is needed any more: run
      `bash "${CLAUDE_PLUGIN_ROOT}/skills/cleanup/scripts/cleanup.sh" task-<key>`
-     and say in the report that the scratch is gone. Exit 10 means a check
-     failed (`CONFIRM <code>` and the warnings): show the warnings and ask
-     «Всё равно чистить?» as the cleanup skill does, then rerun with
-     `--yes=<code>` only on «Да, чистить»; a watcher wake-up with the user
-     away leaves the scratch and names the command instead. A unit closed
-     without a merge, or a `finish` that refused, keeps the scratch: offer
-     `/korvin89:cleanup task-<key>` and leave it to the user.
+     and say in the report that the scratch is gone. Exit 10 (a check
+     failed) is told, not asked: the scratch stays, and the report gives
+     the warnings and `/korvin89:cleanup task-<key>`, which asks; so does a
+     unit closed unmerged, or a `finish` that refused.
 
 ## Resume
 
-State comes from git and the scratch, never from the session: run
-`follow.sh status <key>` (`task.sh steps <key>` is its part that needs no
-GitHub) and continue where reality stands. `task.sh activate <key>` first.
-
-- **The plan is not approved** (`approved` is null):
-  - no unit has a worktree or a PR: a task still in design → tell the user to
-    continue with `/korvin89:design <key>`; a small one you plan here
-    (Step 1);
-  - a unit has a worktree or a PR: a task from before steps existed, whose
-    plan was approved then. Say so, then `task.sh size <key> small`,
-    `task.sh step add <key> <unit> main` for every unit that is not done and
-    has no PR, and `task.sh approve <key>`. Units with a PR stay without
-    steps (`next` is `none`). A unit that already has a worktree is built as
-    that one step: its diff takes in what the worktree holds.
-- **By `next` of each unit:**
-
-  | `next` | You do |
-  |---|---|
-  | `wait <unit>` | nothing: its parent has not merged |
-  | `create` | Step 2 from the worktree |
-  | `build <step>` | Step 2.1. A step already `building`: when its report says `DONE`, the worktree is clean and `commits` is above 0, go to the critics; otherwise continue its builder (*Continuing a builder*) |
-  | `review <step>` | the round is already counted: do not run `step review` again. Their findings are not in hand → `task.sh step diff` and spawn the two critics on it; then attest (Step 2.3–2.4) |
-  | `stop <step>` | *Stops*: show it and wait |
-  | `push` | Step 2.7 |
-  | `follow` | a worktree with commits that are not pushed (`ci.pushed` false) is read as a fix (*A fix outside the steps*, step 3) and gets `push.sh`: a fix only counts as handled once the reviewer can see it. Then offer «следи» (Step 3). A merged PR whose worktree still exists → Step 4 |
-  | `none` | an adopted PR: as `follow` |
-- **Parked with the lift `user`** (`parked` in the status) — questions, stops
-  and exclusive checks that waited for the user: put them to the user now, in
-  one batch, and `task.sh unpark <key> <id>` what they settle.
+State comes from git and the scratch, never from the session — also after a
+crash: run `follow.sh status <key>` (`task.sh steps <key>` is its part that
+needs no GitHub) and continue where reality stands. `task.sh activate <key>`
+first (exit 9: Step 0), then read `${CLAUDE_SKILL_DIR}/references/resume.md`:
+what each unit's `next` asks of you, a builder or watcher a gone session left
+behind, and what is parked for the user.
 
 ## Leaving it in the background
 
-The skill's own tool grant lasts one turn; it reaches the builders started in
-that turn, and no further. On first use, tell the user once that an unattended
-run needs, in `~/.claude/settings.json` or the project's
-`.claude/settings.local.json`:
-- the task scripts allowed — the installed path carries the plugin version,
-  so the pattern must not pin it;
-- the worktrees dir as an additional working directory, because it lies
-  outside the project;
-- for the builders, which inherit the session's rules and get nothing from
-  the plugin: edits in the worktrees dir, `git -C` there, and the
-  repository's check commands. A builder that still needs a permission asks
-  in the main session, by name.
-
-```json
-{ "permissions": {
-    "allow": ["Bash(bash *skills/task/scripts/*)",
-              "Edit(//<parent>/<repo>.worktrees/**)",
-              "Bash(git -C <parent>/<repo>.worktrees/*)",
-              "Bash(<a check command>*)"],
-    "additionalDirectories": ["<parent>/<repo>.worktrees"] } }
-```
+On first use, read `${CLAUDE_SKILL_DIR}/references/background.md`: the
+permissions an unattended run needs, shown at plan approval, and what becomes
+of the task when the session moves to the background or is killed — a killed
+one is not restarted, the user brings it back — which you tell the user once.
