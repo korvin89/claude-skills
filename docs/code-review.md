@@ -43,7 +43,9 @@ and branch stay as they are; run the skill from a clone of the PR's repository.
 
 Everything else is asked in one prompt before the review: whether to run the
 second pass, the comment language, and any focus areas to scrutinize. The
-prompt is skipped only under `--quick`; nothing else turns quick mode on.
+prompt is skipped under `--quick`, and in a re-review started by the watcher
+or by `re-review`, which keeps the comment language of your earlier findings
+(*After the submit*); nothing else turns quick mode on.
 
 Claude can also trigger the skill on its own when you ask it to "review this
 PR" or "review my changes".
@@ -212,7 +214,8 @@ When the author asks for your review again — or you say `re-review`, or run
 after your last review (a bare reply in a thread does not count), plus your
 open threads. The result is a new draft:
 
-- findings on the new code, as usual, but no new nits: the author has been
+- findings on the new code, as usual — each blocker and should-fix goes
+  through Verify (*The flow*) — but no new nits: the author has been
   through one round already, and more nits would drag the PR out without
   changing what the code does;
 - in a thread the author fixed, or argued convincingly about: a `🤖💬` note
@@ -221,6 +224,9 @@ open threads. The result is a new draft:
 - in a thread that is still not fixed: a 🤖 reply to the author, which goes
   out with your review. You curate it with the same commands, written with
   `ai:`.
+
+Verify checks the new findings only, not the replies in threads: a reply
+follows up a point you have already published.
 
 ### Leaving the session in the background
 
