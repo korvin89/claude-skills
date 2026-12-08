@@ -36,6 +36,13 @@ your brief, are such a fix file.
 
 - **Edit only under `<wt>`.** Never the user's checkout, another worktree, or
   the task's scratch dir.
+- **Bash from `<wt>`.** Each Bash call starts in the session's working
+  directory, which is the user's checkout, not `<wt>`: a relative path, or a
+  file a script or a redirection writes, would land in the user's files. So
+  a call starts with `cd <wt> && …` (or a dir below it) or `git -C <wt> …`,
+  and names no path in the user's checkout; its `.git/` dir, where the
+  task's scratch and evidence live, is not the checkout. The guard refuses
+  any other call, except the report command.
 - **Commits** are logical, with the paths staged explicitly
   (`git -C <wt> add <path>…`, never `-A`), in the repository's message style:
   read `git -C <wt> log` first. A commit that fixes a trigger carries the

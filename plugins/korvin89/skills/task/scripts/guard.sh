@@ -10,8 +10,9 @@
 #       tasks' worktrees and temp dirs;
 #     · the main session and any other sub-agent — the review scratch
 #       (<git-common-dir>/code-review) and temp dirs: they write no code.
-#     Never the user's own checkout. Only these tools are held: a file written
-#     through a Bash redirection is not seen;
+#     Never the user's own checkout. Only these tools are held here: a file
+#     written through Bash is not seen, except that a builder's Bash is held
+#     to its worktree (below);
 #   - Bash:
 #     · no raw `git push` (push.sh does it), no history rewrites or discards
 #       (rebase, reset --hard, stash, clean, commit --amend), no branch or
@@ -26,6 +27,24 @@
 #     · a sub-agent never runs the installed task scripts (the directory this
 #       file is in): pushes, PRs, threads and the registry are the main
 #       session's. Copies of them inside a worktree are ordinary files;
+#     · a builder's call starts in a task worktree and names no path in the
+#       user's checkout: each Bash call of a sub-agent starts in the session's
+#       working directory, the user's checkout, so a relative path, or a file
+#       an interpreter or a redirection writes, would land there. It starts in
+#       a worktree when, after leading whitespace and variable assignments, it
+#       is `cd <dir>`, quoted or not, followed by &&, ;, ||, a newline or its
+#       end, <dir> an existing task worktree or a dir below one (resolved, so
+#       `..` and symlinks count where they lead; a sibling under
+#       <main>.worktrees/ that is no task's does not count); or
+#       `git -C <worktree>`, quoted or not. It names the checkout when it holds
+#       the main worktree's path — as git spells it, or as the session's cwd
+#       does — followed by /, whitespace, a quote, a shell operator or its end;
+#       <main>/.git/ (git's dir: the scratch, the evidence) does not count
+#       unless the path climbs out with `..`. The report put below passes as
+#       before; other rules above still apply. What stays open: a script, or a
+#       later statement, that changes into the checkout by itself (`cd ..`, a
+#       path through a variable), and a statement after `git -C <worktree> …`,
+#       which runs where the call started;
 #     · one command is data, not commands, and is not searched: a quoted
 #       heredoc piped into the installed task.sh put / decision, as the only
 #       statement —
@@ -53,7 +72,8 @@
 # With no active task for this session, and none it continues, it says
 # nothing and every call goes through as usual; a repository with no active
 # task costs it nothing more than that. Another session's active task costs
-# one transcript read (tail + sed) per task per call. It never fails a call by
+# one transcript read (tail + sed) per task per call; a builder's Bash call, a
+# git worktree list and a few path resolutions. It never fails a call by
 # crashing: errors allow.
 #
 # Input: the hook JSON on stdin (session_id, transcript_path, cwd, tool_name,
@@ -238,6 +258,69 @@ case "$tool" in
            || has '[[:space:]](-f|-F|--field|--raw-field|--input)([[:space:]=]|$)'; then
         deny "GitHub REST writes are blocked while a task is active (fields or --input make gh api POST): use the task scripts."
       fi
-    fi ;;
+    fi
+
+    # The builder's call starts in a task worktree and names no path in the
+    # user's checkout (see the header).
+    [ "$builder" = yes ] || allow
+    # lead_path <text> — the path <text> opens with, quoted or not, in $p, and
+    # what follows it in $rest.
+    lead_path() {
+      case "$1" in
+        \"*) p="${1#\"}"; case "$p" in *\"*) ;; *) return 1 ;; esac; rest="${p#*\"}"; p="${p%%\"*}" ;;
+        \'*) p="${1#\'}"; case "$p" in *\'*) ;; *) return 1 ;; esac; rest="${p#*\'}"; p="${p%%\'*}" ;;
+        *) p="${1%%[[:space:]\"\'\;\&\|\<\>\(\)\`\$\\]*}"; rest="${1#"$p"}" ;;
+      esac
+      [ -n "$p" ]
+    }
+    # worktree_dir <path> [exact] — <path>, taken from the hook's cwd, is an
+    # existing dir: a task worktree, or (unless exact) a dir below one.
+    worktree_dir() {
+      local r w wt
+      case "$1" in -*) return 1 ;; esac
+      r="$(cd "$cwd" 2>/dev/null && CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P)" || return 1
+      while IFS= read -r wt; do
+        [ -n "$wt" ] || continue
+        w="$(CDPATH='' cd -P -- "$wt" 2>/dev/null && pwd -P)" || continue
+        case "$r" in "$w") return 0 ;; "$w"/*) [ -n "${2:-}" ] || return 0 ;; esac
+      done <<<"$active"
+      return 1
+    }
+    # names <dir> — the call holds <dir> followed by /, whitespace, a quote, a
+    # shell operator or its end; <dir>/.git/… only when it climbs out with `..`.
+    names() {
+      local s="$raw" w
+      [ -n "$1" ] || return 1
+      while :; do
+        case "$s" in *"$1"*) s="${s#*"$1"}" ;; *) return 1 ;; esac
+        case "$s" in
+          /.git/*) w="${s%%[[:space:]\"\'\;\&\|\<\>\(\)\`]*}"; case "$w/" in */../*) return 0 ;; esac ;;
+          ''|/*|[[:space:]\"\'\;\&\|\<\>\(\)\`]*) return 0 ;;
+        esac
+      done
+    }
+    how="Start the call in your worktree: cd <worktree> && … (or git -C <worktree> …); the task's worktrees: $list."
+    s="${raw#"${raw%%[![:space:]]*}"}"
+    assign="^[A-Za-z_][A-Za-z0-9_]*=(\"[^\"]*\"|'[^']*'|[^[:space:]\"'])*[[:blank:]]+"
+    while [[ "$s" =~ $assign ]]; do s="${s:${#BASH_REMATCH[0]}}"; done
+    start=no
+    if [[ "$s" =~ ^cd[[:blank:]]+ ]] && lead_path "${s:${#BASH_REMATCH[0]}}"; then
+      rest="${rest#"${rest%%[![:blank:]]*}"}"
+      case "$rest" in ''|'&&'*|';'*|'||'*|$'\n'*) worktree_dir "$p" && start=yes ;; esac
+    elif [[ "$s" =~ ^git[[:blank:]]+-C[[:blank:]]+ ]] && lead_path "${s:${#BASH_REMATCH[0]}}"; then
+      case "$rest" in ''|[[:space:]]*) worktree_dir "$p" exact && start=yes ;; esac
+    fi
+    [ "$start" = yes ] \
+      || deny "Each Bash call of yours starts in $cwd, the session's working directory — the user's checkout, not your worktree — so a relative path, or a file a command writes, would land in the user's files. $how"
+    main="$(cd "$cwd" && git worktree list --porcelain 2>/dev/null | awk '/^worktree / { print substr($0, 10); exit }')"
+    [ -n "$main" ] || allow
+    # The checkout as git spells it, and as the session's cwd does when that
+    # is the same dir under another name (/tmp and /private/tmp).
+    real="$(CDPATH='' cd -P -- "$main" 2>/dev/null && pwd -P)"
+    as_cwd=""; [ "$(CDPATH='' cd -P -- "$cwd" 2>/dev/null && pwd -P)" != "$real" ] || as_cwd="$cwd"
+    for m in "$main" "$real" "$as_cwd"; do
+      names "$m" \
+        && deny "This call names the user's checkout ($m): it is not yours — its files are not your worktree's, and a command there may write into them. Use the same path inside your worktree. $how"
+    done ;;
 esac
 allow
