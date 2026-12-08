@@ -59,7 +59,7 @@ decisions, or more than one step — it says so and offers
 | You | Without you | It waits for you |
 |---|---|---|
 | `/korvin89:task "cache the user list for 5 minutes"` | reads the code, writes a one-step plan | «Утвердить план?» |
-| approve; add the permissions it shows if you will leave it alone | a builder writes the code in a worktree; the session reads the diff; two critics review it, and the builder fixes the blockers the session confirms, in one round; lint and tests run; a draft PR is opened, with what was not fixed in its description, and followed from then on | a blocker still there after the fix round |
+| approve; if you will leave it alone, add the permissions it shows and switch to auto mode | a builder writes the code in a worktree; the session reads the diff; two critics review it, and the builder fixes the blockers the session confirms, in one round; lint and tests run; a draft PR is opened, with what was not fixed in its description, and followed from then on | a blocker still there after the fix round |
 | read the report and the PR | review comments, CI | «PR готов» — moving the PR out of draft; your `valid` / `ai:` |
 
 **Medium** — an export with a new file format: three steps, one decision.
@@ -385,6 +385,15 @@ repository's real paths, and names the file it goes into, the repository's
   working directory, since it lies outside the project;
 - each of your repository's check commands, as an exact string;
 - reading the output files of background commands, and `gh run list`.
+
+A run left alone needs auto mode as well: start the session with
+`claude --permission-mode auto`, or switch to it with Shift+Tab before you
+leave. The block is written for auto mode. In the default mode its rules do
+not stop every prompt: a compound check (`a && b`, a loop, a variable), the
+session's own compound commands, a builder's `cd <worktree> && <check> &&
+git commit …` and a heredoc with backticks still ask, whatever the rules.
+With you at the terminal that is a prompt to answer; left alone, the run
+stands still until you come back.
 
 In auto mode only explicit `ask` rules still prompt, and an allow rule that
 puts a wildcard after an interpreter, such as `Bash(python3 -m unittest*)`,

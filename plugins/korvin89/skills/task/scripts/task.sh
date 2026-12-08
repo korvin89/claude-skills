@@ -143,9 +143,12 @@
 #                                Neither form takes the lock
 #   task.sh permissions <key>    the settings a run left alone in the
 #                                background needs, as a JSON block with this
-#                                repository's real paths, then one line naming
-#                                the file it goes into, the repository's
-#                                .claude/settings.local.json. Allowed: the task
+#                                repository's real paths, then two lines: the
+#                                file it goes into, the repository's
+#                                .claude/settings.local.json; and that such a
+#                                run needs auto mode too, since in default mode
+#                                compound commands and heredocs still prompt
+#                                whatever the rules. Allowed: the task
 #                                scripts as Bash(bash "<scripts dir>/*) and
 #                                the cleanup script as Bash(bash "<plugin
 #                                root>/skills/cleanup/scripts/cleanup.sh" *),
@@ -749,7 +752,8 @@ case "$cmd" in
                  + [$c[] | "Bash(\(.))"]
                  + ["Read(/\($o)/**)", "Bash(gh run list *)"]),
          additionalDirectories: [$w]}}'
-    printf 'It goes into %s/.claude/settings.local.json, merged with what that file holds.\n' "$(task_main)" ;;
+    printf 'It goes into %s/.claude/settings.local.json, merged with what that file holds.\n' "$(task_main)"
+    printf '%s\n' "A run left alone needs auto mode as well (claude --permission-mode auto, or Shift+Tab to it): in default mode compound commands and heredocs still prompt, whatever the rules, and nobody is there to answer." ;;
 
   *) usage ;;
 esac

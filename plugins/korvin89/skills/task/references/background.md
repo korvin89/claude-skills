@@ -19,9 +19,15 @@ JSON block, with this repository's real paths:
 
 The block is shown when the plan is approved — design's Step 7, or this
 skill's Step 1 for a small task — because that is the last moment the user
-is surely there. Show it as printed, with its last line: the file it goes
-into, the repository's `.claude/settings.local.json`, merged with what that
-file holds. Say with it:
+is surely there. Show it as printed, with its last two lines: the file it
+goes into, the repository's `.claude/settings.local.json`, merged with what
+that file holds; and that a run left alone needs auto mode too. Say with it:
+- the block is written for auto mode (`claude --permission-mode auto`, or
+  Shift+Tab to it). In default mode the rules do not stop every prompt: a
+  compound check (`a && b`, a loop, a variable), your own compound
+  commands, a builder's `cd <wt> && <check> && git commit …` and a heredoc
+  with backticks still ask, whatever the rules, and the run stands still
+  until someone answers;
 - in auto mode only explicit `ask` rules still prompt, and an allow rule that
   puts a wildcard after an interpreter, such as `Bash(python3 -m unittest*)`,
   is ignored: that is why each check is an exact string;

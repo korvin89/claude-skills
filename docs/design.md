@@ -70,7 +70,8 @@ approval at every size.
    builder would stop on a choice the brief leaves to you, then **your
    approval**: the plan is shown with its size and its stops. Once you
    approve, it shows the permissions a build left alone in the background
-   needs, as a block for your repository's `.claude/settings.local.json`
+   needs, as a block for your repository's `.claude/settings.local.json`,
+   and says that such a build needs auto mode too
    ([how](task.md#leaving-it-in-the-background)): this is the last moment
    you are surely there. After that `/korvin89:task <key>` builds the plan
    from the first step, and calls you only for the reasons in
