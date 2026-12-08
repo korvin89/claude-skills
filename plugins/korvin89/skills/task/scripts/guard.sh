@@ -59,10 +59,16 @@
 # `active` names this session but another session's task is active in this
 # repository, and this session continues that one (continued-in records in
 # the transcripts, session.sh), the guard moves `active` here (temp file +
-# mv), writes a journal line and enforces as for the active task; the lock
-# follows on the next task script (task_lock). The main session is told,
-# once: as additionalContext on an allowed call, appended to the reason on a
-# denied one — the task moved here from <old>, and, when a watcher was armed
+# mv), writes a journal line and enforces as for the active task. The lock
+# moves with it: "<session> <CLAUDE_PID> <epoch>", the pid of the session's
+# Claude process, which is the hook's parent and in its environment. So a
+# third session finds a live driver and gets exit 9, where a lock still
+# naming the old holder would read as gone or not driving and let it take
+# the task; this session's task scripts find the lock theirs (task_lock).
+# Without CLAUDE_PID only `active` moves, and the lock follows on the next
+# task script. The main session is told, once: as additionalContext on an
+# allowed call, appended to the reason on a denied one — the task moved here
+# from <old>, whether the lock moved too, and, when a watcher was armed
 # (watch-task.pid), that it belongs to the old session and is re-armed with
 # follow.sh watch <key>. A sub-agent's call that makes the move leaves
 # <scratch>/moved with the old id instead, and the main session's next call
@@ -98,8 +104,11 @@ allow() {
 }
 # tell <task dir> <old session id> — add the move's notice for the main session.
 tell() {
-  local key="${1##*/task-}" n
-  n="Task $key moved to this session from ${2:0:8} (the session went to the background or was continued): the guard holds its rules here now, and the lock follows on the next task script."
+  local key="${1##*/task-}" n lh=""
+  [ ! -f "$1/lock" ] || read -r lh _ < "$1/lock" || true
+  n="Task $key moved to this session from ${2:0:8} (the session went to the background or was continued): the guard holds its rules here now"
+  if [ "$lh" = "$session" ]; then n="$n, and the task's lock is this session's."
+  else n="$n, and the lock follows on the next task script."; fi
   [ ! -f "$1/watch-task.pid" ] \
     || n="$n The watcher armed before the move belongs to the old session: re-arm it now with follow.sh watch $key, which replaces it."
   notice="${notice:+$notice }$n"
@@ -141,11 +150,23 @@ if [ -z "$mine" ]; then
     mkdir "$d/active.lock" 2>/dev/null || continue
     now=""; IFS= read -r now < "$f" || true
     if [ "$now" = "$holder" ] && printf '%s\n' "$session" > "$f.$$" && mv -f "$f.$$" "$f"; then
+      # The lock comes along, with this session's Claude process (the hook's
+      # parent, CLAUDE_PID). Left to the next task script, it would name the
+      # old holder for as long as a builder runs, and a third session would
+      # find that holder gone or not driving and take the task over. The same
+      # holder keeps its epoch, as in task_lock.
+      case "${CLAUDE_PID:-}" in
+        ""|*[!0-9]*) ;;
+        *) lh=""; le=""
+           [ ! -f "$d/lock" ] || read -r lh _ le _ < "$d/lock" || true
+           [ "$lh" = "$session" ] && [ -n "$le" ] || le="$(date +%s)"
+           printf '%s %s %s\n' "$session" "$CLAUDE_PID" "$le" > "$d/lock.$$" && mv -f "$d/lock.$$" "$d/lock" ;;
+      esac
       journal_add "$d" "$session" - "session $(journal_session "$holder") → session $(journal_session "$session")" \
         "task moved here (continued)"
       if [ -n "$agent" ]; then printf '%s\n' "$holder" > "$d/moved"; else tell "$d" "$holder"; fi
     fi
-    rm -f "$f.$$"; rmdir "$d/active.lock" 2>/dev/null
+    rm -f "$f.$$" "$d/lock.$$"; rmdir "$d/active.lock" 2>/dev/null
   done <<<"$others"
   [ -n "$mine" ] || exit 0
 fi

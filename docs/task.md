@@ -397,10 +397,11 @@ still asks for in the background waits until you answer it through
 A session can go to the background — `/bg`, ← on an empty prompt, or by
 accident — and goes on there under a new session id. The task follows it by
 itself: Claude Code records the move in the old session's transcript, so
-the hook knows the new session continues the old one, moves the task there
-and keeps guarding it, and the task's next script takes its lock. A builder
-at work goes on. The watcher started before the move stays with the old
-session, so the session starts a new one, which replaces it. You do nothing.
+the hook knows the new session continues the old one, moves the task and
+its lock there at once, and keeps guarding it: from then on it is the
+session that drives the task. A builder at work goes on. The watcher
+started before the move stays with the old session, so the session starts a
+new one, which replaces it. You do nothing.
 
 A session that is killed, or crashes, is **not restarted**: Claude Code
 marks it stopped and leaves it, and the builder it ran stops with it; what

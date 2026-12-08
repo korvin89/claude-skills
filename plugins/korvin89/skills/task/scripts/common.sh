@@ -35,9 +35,10 @@
 #                confirmed blockers
 #   excl-<unit>-<check>.log, checks.log
 #                output of an exclusive check (excl.sh), of push.sh's checks
-#   lock         "<session id> <claude pid> <epoch>" of the session driving it;
-#                the epoch is when that session took the lock, kept while it
-#                holds it
+#   lock         "<session id> <claude pid> <epoch>" of the session driving it,
+#                written by task_lock, and by the guard when it moves the task
+#                to a session that continues the holder (guard.sh); the epoch
+#                is when that session took the lock, kept while it holds it
 #   active       the id of the session the task is active in (task.sh
 #                activate): the guard enforces the task's rules there. It
 #                follows the session when it moves (guard.sh, task_lock)
@@ -75,9 +76,11 @@
 #                             epoch. Taken from another session, the lock
 #                             brings `active` along when it named the holder;
 #                             unless `active` already named this session (the
-#                             guard moved it and told), the move gets a
-#                             journal line and one line on stderr, which asks
-#                             to re-arm the watcher when one was armed
+#                             guard moved it and told; it moves the lock too
+#                             when its hook has CLAUDE_PID, and then this
+#                             session finds the lock its own), the move gets
+#                             a journal line and one line on stderr, which
+#                             asks to re-arm the watcher when one was armed
 #   task_driver <key>         the lock's holder as JSON — session, pid, alive
 #                             (its process), drives (`active` names it), since
 #                             (when it took the lock, local time) — or null
@@ -152,9 +155,9 @@ task_lock() {
   if [ -f "$file" ]; then read -r holder pid epoch _ < "$file" || true; fi
   if [ -f "$dir/active" ]; then read -r active < "$dir/active" || true; fi
   # Another session holds it. When `active` names this session already, the
-  # guard moved the task here and told it: the lock only follows. Otherwise
-  # find why the task may move here; a live driver this session does not
-  # continue keeps it.
+  # guard moved the task here and told it, without the pid it needs to move
+  # the lock as well: the lock only follows. Otherwise find why the task may
+  # move here; a live driver this session does not continue keeps it.
   if [ -n "$holder" ] && [ "$holder" != "$me" ] && [ "$active" != "$me" ]; then
     if [ -n "$pid" ] && [ "$pid" = "$mypid" ]; then why="same process"
     elif session_continues "$me" "$holder"; then why=continued

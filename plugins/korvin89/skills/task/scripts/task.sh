@@ -184,8 +184,8 @@
 # or its PR URL), with the step when the id names one of its steps; else -.
 # push.sh, pr.sh, follow.sh and excl.sh write their own lines, and a move
 # of the task to another session writes - · session <old8> → session <new8> ·
-# task moved here (<why>) — the guard's when it moves `active`, task_lock's
-# (common.sh) when the lock moves without it.
+# task moved here (<why>) — the guard's when it moves `active` (and the lock
+# with it), task_lock's (common.sh) when the lock moves without the guard.
 #
 # Keys: an external tracker key lower-cased (abc-123), issue-<N>, pr-<N>, or
 # t-<yyyymmdd>-<slug> for a task given as text. Matching of existing work is

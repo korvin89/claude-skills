@@ -35,9 +35,11 @@ A session that goes to the background — `/bg`, ← on an empty prompt, or by
 accident — goes on under a new session id, and the task follows it with
 nothing from the user. Claude Code records the move in the old session's
 transcript; by it the guard knows this session continues the one the task
-was active in, so at your first Bash or edit call it moves `active` here and
-tells you, and the next task script takes the lock. A builder running at the
-move goes on in the new session. A watcher armed before the move is a
+was active in, so at the first Bash or edit call here — yours or a
+builder's — it moves `active` and the task's lock here, and tells you: with
+that call, or with your next one when it was a builder's. From then on
+another live session gets exit 9 from the task, as from any session that
+drives it. A builder running at the move goes on in the new session. A watcher armed before the move is a
 background command of the old session: its line reaches you only as a
 completion with exit code -1 (follow.md). The guard's notice asks you to
 re-arm it; `follow.sh watch <key>` replaces it.
