@@ -109,5 +109,7 @@ answer, unpark both and act on it.
 5. Run `threads.sh scan` on the new worktree. The PR may already hold
    `valid`s and commands from before. List them and ask which to act on;
    `task.sh seen` the rest, so old history is not replayed.
-6. Go to Step 3. An adopted PR has no plan and no steps: every change to it
-   is a fix (*A fix outside the steps* above).
+6. `task.sh activate <key>`, as Step 0 ends; then run a pass and arm the
+   watcher (Step 3): it follows the PR from now on. An adopted PR has no
+   plan and no steps: every change to it is a fix (*A fix outside the
+   steps* above).

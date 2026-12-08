@@ -337,10 +337,11 @@ Then, for each step in order:
        as the critics read them. Later pushes do not re-check or regenerate it;
      - on the first unit, the plan and its change log.
    - Then `pr.sh create <wt> '<title>' <block-file>`. Exit 1: GitHub refused a
-     draft — a call, `ask:<unit>:draft`; never open a ready PR.
+     draft — a call, `ask:<unit>:draft`; never open a ready PR. Otherwise arm
+     the watcher (Step 3): from now on it follows the PR.
 10. **Report** in Russian: the PR link and the block's summary — checks,
     exclusive checks run and not run, the builders' own choices, what is
-    unverified, what is not fixed — and that nothing is polled until «следи».
+    unverified, what is not fixed — and that the watcher follows the PR.
 
 ### Unit review
 
@@ -438,7 +439,7 @@ When `excl.sh list <wt>` has `checks` (it reads AGENTS.md from origin/<base>),
 read `${CLAUDE_SKILL_DIR}/references/exclusive-checks.md`: running them after
 a step, in the batch, and those still not run at the PR.
 
-## Step 3 — Follow the PRs (on the user's command)
+## Step 3 — Follow the PRs
 
 | The user says | You do |
 |---|---|
@@ -448,7 +449,8 @@ a step, in the batch, and those still not run at the PR.
 | «пауза» · `pause` | stop the watcher and `task.sh deactivate <key>`; «следи» resumes (and re-activates) |
 | «стоп» · `stop` | stop the watcher and deactivate. Nothing is deleted: worktrees and branches stay until their PRs merge |
 
-**Arm the watcher** with the Bash tool and `run_in_background: true`:
+**Arm the watcher** once a PR is open (Step 2.9) or adopted, and on «следи»,
+with the Bash tool and `run_in_background: true`:
 `bash "${CLAUDE_SKILL_DIR}/scripts/follow.sh" watch <key>`. Use one watcher per
 task, and don't check on it between wake-ups. Stop it with the task-stop tool,
 or with `kill "$(cat <scratch>/watch-task.pid)"`. A watcher armed before the
