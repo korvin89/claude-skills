@@ -22,7 +22,8 @@ User-invoked only:
 Requires `gh` and `jq` 1.6+.
 
 Running it again with the same task continues where things stand: state comes
-from git, GitHub and the task's working files, not from the session.
+from git, GitHub and the task's working files, not from the session — also
+after a crash ([When the session moves or dies](#when-the-session-moves-or-dies)).
 
 Worktrees live next to your checkout: for `~/src/app`, in
 `~/src/app.worktrees/<key>-<slug>/`, one per PR.
@@ -258,7 +259,7 @@ How they run:
 |---|---|
 | `watch` | start following review comments and CI (nothing polls GitHub until you say it) |
 | `sync` | handle what is there now, once |
-| `status` | the task at a glance: steps, reviews and what is next, exclusive checks, PRs, CI, triggers, threads waiting for you, manual steps, and what waits for your word — a question, a stop, a blocker the fix round left, an exclusive check not run at the PR |
+| `status` | the task at a glance: which session drives it and whether that session is alive, the watcher, steps, reviews and what is next, exclusive checks, PRs, CI, triggers, threads waiting for you, manual steps, what waits for your word — a question, a stop, a blocker the fix round left, an exclusive check not run at the PR — and the journal's last lines. It works in any session, also one that does not drive the task, and takes nothing over |
 | `pause` | stop following and lift the edit guard, e.g. to work in your own checkout |
 | `stop` | stop following; nothing is deleted |
 
@@ -266,20 +267,50 @@ How they run:
 one where a PR was closed without a merge: its worktrees, and its branches
 only when they are pushed. A task whose PRs all merged cleans itself up.
 
+## The journal
+
+Each hand-off of work is one line in the task's journal: your approval of
+the plan; a step given to a builder and accepted from it; a review given to
+the critics, and its fix round; a stop you released; an event parked or
+unparked; the task activated, paused, or moved to another session; a push,
+the PR, the watcher's lines, an exclusive check. The session adds what no
+script sees, such as a builder for a fix to the open PR. The file is
+`.git/code-review/task-<key>/journal.log` in your repository:
+
+```text
+2026-12-08 14:02:11	9f3a1c2e	recovery/journal	architect → critics	review a1b2c3d..e4f5a6b, 2 parts
+```
+
+The fields, tab-separated: the local time; the session that acted, by the
+first 8 characters of its id (`shell-<pid>` for a script run from a shell);
+where — a step of the plan as `<unit>/<step>` (a unit is one PR), a unit
+alone, or `-` for the whole task; who handed the work to whom — the
+architect is the session that talks to you; what, with its commits or
+links. `status` shows the last lines; from a shell,
+`tail -f .git/code-review/task-<key>/journal.log` follows it live. It goes
+with the task's working files once the task is cleaned up.
+
 ## Guard rails
 
 While a task is active in a session, a hook of the plugin blocks, for the
 session and for every sub-agent it starts:
 - edits outside the task's worktrees — and, for the session itself, inside
   them too: only a builder edits code;
+- a builder's shell command that does not start in its worktree
+  (`cd <worktree> && …` or `git -C <worktree> …`), or that names a path in
+  your checkout: a sub-agent's shell starts in your checkout, so a relative
+  path, or a file a script writes, would land in your files;
 - raw `git push`;
 - history rewrites;
 - `gh pr ready` / `merge`;
 - GitHub writes outside the task's scripts — and, for sub-agents, the task's
   scripts themselves: only the session pushes and opens the PR.
 
-`pause` lifts it. The hook watches the editing tools and git/gh commands; it
-does not see a file written by a shell redirection.
+`pause` lifts it. When the session moves to the background, the hook follows
+it ([below](#when-the-session-moves-or-dies)). It watches the editing tools,
+git/gh commands and a builder's shell commands; it does not see a file the
+session itself writes by a shell redirection, nor a builder's script that
+changes into your checkout by itself.
 
 ## Leaving it in the background
 
@@ -301,3 +332,32 @@ that turn. For a run that goes on without you, add to
 ```
 
 A builder that still needs a permission asks in the main session, by name.
+
+## When the session moves or dies
+
+A session can go to the background — `/bg`, ← on an empty prompt, or by
+accident — and goes on there under a new session id. The task follows it by
+itself: Claude Code records the move in the old session's transcript, so
+the hook knows the new session continues the old one, moves the task there
+and keeps guarding it, and the task's next script takes its lock. A builder
+at work goes on. The watcher started before the move stays with the old
+session, so the session starts a new one, which replaces it. You do nothing.
+
+A session that is killed, or crashes, is **not restarted**: Claude Code
+marks it stopped and leaves it, and the builder it ran stops with it; what
+was committed, and the files in the worktree, stay. Bring the task back
+yourself, either way:
+- `claude attach <id>`, then `/korvin89:task <key>` in it;
+- `/korvin89:task <key>` in a new session.
+
+The id is in `claude agents`, and the journal names the session that drove
+the task by the first 8 characters of its id. The task continues from git
+and its working files: a step that was being built gets a new builder, which
+picks up from the step's commits and what the worktree holds, and when a PR
+is open the watcher is started again.
+
+While the session that drives a task is alive, `/korvin89:task <key>` in
+another session does not take it over — two sessions would build and push
+over each other. It shows the task's `status` and says which session drives
+it; `claude attach <id>` opens that one when it runs in the background. Once
+that session is gone, `/korvin89:task <key>` takes the task over.
