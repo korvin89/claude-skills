@@ -141,6 +141,26 @@
 #                                call to the user asked live, a severity
 #                                promoted or demoted), appended as given.
 #                                Neither form takes the lock
+#   task.sh permissions <key>    the settings a run left alone in the
+#                                background needs, as a JSON block with this
+#                                repository's real paths, then one line naming
+#                                the file it goes into, the repository's
+#                                .claude/settings.local.json. Allowed: the task
+#                                scripts as Bash(bash "<scripts dir>/*) and
+#                                the cleanup script as Bash(bash "<plugin
+#                                root>/skills/cleanup/scripts/cleanup.sh" *),
+#                                with the opening quote of the path the skills
+#                                call them by; Edit, Write and `git -C` in the
+#                                worktrees dir, which is also an additional
+#                                directory; each recorded check as an exact
+#                                string; reading <real /tmp>/claude-<uid>,
+#                                where background commands leave their
+#                                output; `gh run list *`. A plugin under
+#                                ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/
+#                                <marketplace>/<plugin>/<version>/ is installed:
+#                                its version is printed as *, so an update
+#                                keeps the rules; any other path (--plugin-dir)
+#                                as it is. Reads only
 #
 # Journal (journal.sh): each hand-off below writes one line to
 # <scratch>/journal.log — where · who → whom · what:
@@ -191,7 +211,7 @@
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
 
-usage() { die 4 "Usage: task.sh resolve|init|list|show|checks|unit|size|approve|step|review|steps|put|decision|park|unpark|seen|activate|deactivate|journal … (see the header)"; }
+usage() { die 4 "Usage: task.sh resolve|init|list|show|checks|unit|size|approve|step|review|steps|put|decision|park|unpark|seen|activate|deactivate|journal|permissions … (see the header)"; }
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die 2 "Not inside a git repository."
 [ $# -ge 1 ] || usage
 cmd="$1"; shift
@@ -703,6 +723,33 @@ case "$cmd" in
       "")    [ ! -f "$log" ] || tail -n 20 "$log" ;;
       *)     usage ;;
     esac ;;
+
+  permissions)
+    [ $# -eq 1 ] || usage
+    file="$(task_dir "$1")/task.json"
+    [ -f "$file" ] || die 4 "No task $1 in this repository."
+    # A rule matches the command as the skills write it: the path the script
+    # was called by, symlinks kept, with the quote that opens it.
+    root="$(CDPATH='' cd -- "$(dirname "$0")" && pwd)"; root="${root%/skills/task/scripts}"
+    cache="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; cache="${cache%/}/plugins/cache/"
+    case "$root" in
+      "$cache"?*)
+        IFS=/ read -r market plugin version rest <<<"${root#"$cache"}"
+        if [ -n "$market" ] && [ -n "$plugin" ] && [ -n "$version" ] && [ -z "$rest" ]; then
+          root="$cache$market/$plugin/*"
+        fi ;;
+    esac
+    wts="$(task_wt_dir)"
+    jq -n --arg r "$root" --arg w "$wts" --arg o "$(CDPATH='' cd -P /tmp && pwd -P)/claude-$(id -u)" \
+      --argjson c "$(jq -c '.checks // []' "$file")" '
+      {permissions: {
+         allow: (["Bash(bash \"\($r)/skills/task/scripts/*)",
+                  "Bash(bash \"\($r)/skills/cleanup/scripts/cleanup.sh\" *)",
+                  "Edit(/\($w)/**)", "Write(/\($w)/**)", "Bash(git -C \($w)/*)"]
+                 + [$c[] | "Bash(\(.))"]
+                 + ["Read(/\($o)/**)", "Bash(gh run list *)"]),
+         additionalDirectories: [$w]}}'
+    printf 'It goes into %s/.claude/settings.local.json, merged with what that file holds.\n' "$(task_main)" ;;
 
   *) usage ;;
 esac
