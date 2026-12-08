@@ -115,10 +115,15 @@
 #                                heredoc into this command through unread). Not
 #                                the registry's own files (task.json, lock,
 #                                active, moved, …), nor journal.log
-#   task.sh decision <key> [--chosen] [<file>]
+#   task.sh decision <key> [--chosen | --ahead] [<file>]
 #                                append a dated entry (the file, or stdin) to
-#                                brief.md under "## Decisions — the user's", or
-#                                with --chosen under "## Chosen without the user"
+#                                brief.md under "## Decisions — the user's";
+#                                with --chosen under "## Chosen without the
+#                                user"; with --ahead under "## May be decided
+#                                without the user" — a choice a builder would
+#                                stop on, the answer, its bounds, what still
+#                                goes to the user. A heading missing from the
+#                                brief is appended at its end
 #   task.sh park <key> <id> <lift> [<note>]
 #                                park an event until <lift> changes: head:<sha>,
 #                                base:<sha>, comment:<n> (threads.sh `mine`), or
@@ -621,7 +626,10 @@ case "$cmd" in
   decision)
     [ $# -ge 1 ] || usage
     key="$1"; shift; heading="## Decisions — the user's"
-    case "${1:-}" in --chosen) heading="## Chosen without the user"; shift ;; esac
+    case "${1:-}" in
+      --chosen) heading="## Chosen without the user"; shift ;;
+      --ahead)  heading="## May be decided without the user"; shift ;;
+    esac
     [ $# -le 1 ] || usage
     brief="$(task_dir "$key")/brief.md"
     [ -f "$brief" ] || die 4 "No task $key in this repository."
