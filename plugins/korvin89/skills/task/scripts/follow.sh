@@ -29,15 +29,23 @@
 #                             for --quiet seconds
 #     AUTH … / ERROR …        as in lib/watch.sh
 #     REPLACED                a newer watch of this task took over (exit 0)
+#     STOPPED                 a TERM from anything else: the Bash tool's time
+#                             limit, the task-stop tool, a kill (exit 0)
 #   The watch runs until it has something to say; polls back off from
 #   --interval (20) to --max-interval (300). One watcher per task: when
 #   watch-task.pid names a live `follow.sh watch <key>` — say, the one a
 #   session armed before it moved to the background, which the new session
-#   cannot see — that watcher is sent TERM, given up to 5 s, then KILL, and
-#   prints REPLACED. It journals "- · architect → watcher · armed" when it
-#   starts (", replaced <pid>" when it replaced one), and "<unit> · watcher →
-#   architect · <the line>" when it prints (- when the line names no unit's
-#   PR); REPLACED is not journaled, the new watcher's line says it.
+#   cannot see — the new watcher writes its own pid to
+#   watch-task.replacing.pid, sends that watcher TERM, gives it up to 5 s,
+#   then KILL, and removes the mark once watch-task.pid names it. A watcher
+#   sent TERM prints REPLACED while the mark names a live watcher of this task
+#   other than itself, and STOPPED otherwise; a mark left by a process that
+#   has ended does not count. So a watcher stopped from outside never reads as
+#   taken over, which would leave the PR unwatched. It journals "- · architect
+#   → watcher · armed" when it starts (", replaced <pid>" when it replaced
+#   one), and "<unit> · watcher → architect · <the line>" when it prints (-
+#   when the line names no unit's PR), STOPPED included; REPLACED is not
+#   journaled, the new watcher's line says it.
 #
 # Parked events (task.sh park) stay quiet while their lift has not changed:
 #   head:<sha>      the PR head
@@ -106,26 +114,45 @@ is_watcher() {
   return 1
 }
 
+# The mark of a takeover: the pid of the watcher that is replacing the running
+# one, written before it sends TERM.
+MARK="$(task_dir "$KEY")/watch-task.replacing.pid"
+
 # replace_watcher <pid file> — stop the watcher the file names, when it is one
-# of this task's and still runs: TERM, up to 5 s, then KILL. Prints its pid
-# when it stopped one.
+# of this task's and still runs: mark the takeover, TERM, up to 5 s, then KILL.
+# Prints its pid when it stopped one.
 replace_watcher() {
   local old="" n=0
   [ ! -f "$1" ] || read -r old _ < "$1" || true
   case "$old" in ''|*[!0-9]*) return 0 ;; esac
   [ "$old" != "$$" ] && is_watcher "$old" || return 0
+  printf '%s\n' "$$" > "$MARK"
   kill -TERM "$old" 2>/dev/null || return 0
   while is_watcher "$old" && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
   if is_watcher "$old"; then kill -KILL "$old" 2>/dev/null || true; fi
   printf '%s\n' "$old"
 }
 
-# replaced — the TERM of a newer watcher: stop the sleep, say REPLACED on the
+# mark_release — remove the mark if it still holds our pid.
+mark_release() { [ "$(cat "$MARK" 2>/dev/null)" != "$$" ] || rm -f "$MARK"; }
+
+# on_term — this watcher is sent TERM: stop the sleep, then say why on the
 # stdout the session reads (fd 3; fd 1 goes to $GH_TMP/line while the loop
-# runs), exit 0.
-replaced() {
+# runs) and exit 0. REPLACED while the mark names a live watcher of this task
+# other than this one: the newer watcher journals the takeover. Otherwise
+# STOPPED, journaled as this watcher's line: something outside stopped it,
+# and the session arms the watcher again unless it stopped it itself.
+on_term() {
+  local by=""
   [ -z "$WATCH_SLEEP" ] || kill "$WATCH_SLEEP" 2>/dev/null || true
-  printf 'REPLACED\n' >&3
+  [ ! -f "$MARK" ] || read -r by _ < "$MARK" || true
+  case "$by" in ''|*[!0-9]*) by="" ;; esac
+  if [ -n "$by" ] && [ "$by" != "$$" ] && is_watcher "$by"; then
+    printf 'REPLACED\n' >&3
+  else
+    printf 'STOPPED\n' >&3
+    task_journal "$KEY" - "watcher → architect" STOPPED
+  fi
   exit 0
 }
 
@@ -219,11 +246,13 @@ case "$cmd" in
       shift 2
     done
     task_lock "$KEY"
-    # A newer watcher of this task stops this one with TERM; the trap is set
-    # before the pid file names this process.
-    exec 3>&1; trap replaced TERM
+    # A newer watcher of this task, or anything else, stops this one with
+    # TERM; the trap is set before the pid file names this process.
+    exec 3>&1; trap on_term TERM
+    trap 'rm -rf "$GH_TMP"; watch_release; mark_release' EXIT
     prev="$(replace_watcher "$(task_dir "$KEY")/watch-task.pid")"
     watch_pid "$(task_dir "$KEY")/watch-task.pid"
+    mark_release
     WAIT_PR=""
     task_journal "$KEY" - "architect → watcher" "armed${prev:+, replaced $prev}"
     # The line goes through a file, so the journal gets it too.
