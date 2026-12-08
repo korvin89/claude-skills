@@ -44,9 +44,16 @@
 #   comment:<n>     the author's comment count on the PR (threads.sh `mine`)
 #   user            never by itself: the user's word, then task.sh unpark
 # Park ids: ci:<pr>:<check>, conflict:<pr>, a trigger's comment id; and with
-# the lift `user`: question:<unit>:<step>, stop:<unit>:<step>,
-# review:<unit>:<step>, check:<unit>:<name>. Those wait in `parked` of the
-# status and wake nothing.
+# the lift `user` the calls to the user, which wait in `parked` of the status
+# and wake nothing: question:<unit>:<step> (a builder's question; for a fix,
+# the step is fix-<n>), stop:<unit>:<step>, review:<unit>:<step>,
+# check:<unit>:<name> (a busy resource, or a check not run at the PR),
+# cap:<unit>:<what> (a spent retry cap: ci-<check>, builder-<step>, watcher),
+# ready:<pr> (the PR is ready; READY or MERGED lifts it too), and
+# ask:<unit>:<slug> for the other questions (env, conflict, closed, draft,
+# auth). The watcher reads no `user` lift, so a call about a check, a
+# conflict or a trigger is a park of its own, beside the head: or comment:
+# park that keeps that event quiet.
 #
 # Exit codes: 0 ok · 1 GitHub error · 4 bad usage · 9 the task is driven by
 #             another session

@@ -119,8 +119,9 @@ plan; the user corrects it when approving.
   - Who has the work is in the journal, which the user and a session taking
     the task over read: the scripts write a line for each hand-off they see.
     Add those they cannot see — a builder for a fix after the PR, a sub-agent
-    started again in place of one that is gone — with `task.sh journal <key>
-    --add <where> '<who> → <whom>' '<what>'`, worded as their lines are.
+    started again in place of one that is gone, the asking of a call (its
+    park journals itself), a severity changed in triage — with `task.sh
+    journal <key> --add <where> '<who> → <whom>' '<what>'`, worded as theirs.
 - **Only you write to GitHub**, only through the scripts. A builder commits;
   it never pushes.
 - **Never** — you or a builder:
@@ -136,14 +137,35 @@ plan; the user corrects it when approving.
   2. code and tests;
   3. repository conventions;
   4. a small reversible choice — make it and note it in the PR block;
-  5. a real choice — ask the user, with the default you would take;
-  6. park.
+  5. a real choice — a call to the user, with the default you would take.
 
   Always rung 5: new dependencies, public API, schemas or migrations,
   deletions, scope beyond the unit, plan changes. A builder stops at rung 5
-  and returns the question to you (Step 2.2). When the user is away (a
-  watcher woke you), a rung-5 question parks that unit instead of taking the
-  default.
+  and returns the question to you (Step 2.2).
+
+## Calling the user
+
+After the plan is approved the build may run in the background with nobody
+there, and each question halts a part of it. So the user is called for five
+reasons only: a question `brief.md` does not answer, a planned stop, a busy
+resource an exclusive check needs, a spent retry cap, the PR ready. A call
+is `task.sh park <key> <id> user "<question>"`, the id named where the call
+is made — it survives a crash, shows in the status, journals itself — then,
+once nothing else can move (other units, other steps), one `AskUserQuestion`
+for all the calls waiting: "Needs input" in agent view. On the answer,
+`task.sh unpark`, and `task.sh decision` when it is one. The rest is only
+told, in the session, the journal and the status: the PR opened, a broken
+base, info comments, threads awaiting the user's verdict, drafts not
+submitted, a paid check skipped, the cleanup left to the user.
+
+Retry caps — a spent one is a call, `cap:<unit>:<what>`:
+- the review's rework round: 1 (`task.sh` exit 8; *Unit review* 5);
+- CI per check: 3 fixes (`ci.sh fixes`), 2 reruns (`ci.sh rerun`): `ci-<check>`;
+- a sub-agent that ends in an error, not its reply (the stream watchdog's
+  600 s), starts again once with the same brief. A critic that fails again
+  is left out: the review goes on with the other role, and the triage and
+  the PR block name the role that did not run. A builder: `builder-<step>`;
+- a watcher's `ERROR`: armed again once, then `watcher`; `AUTH` is a question.
 
 ## Step 0 — What is the task
 
@@ -234,8 +256,8 @@ work. `task.sh steps <key>` says what is next for each unit.
 
 **Worktree** (once per unit). `wt.sh create <key> <unit>` prints `<wt>`. Then
 run `wt.sh bootstrap <wt>`: it installs dependencies and runs the repository's
-worktree setup. For `env-candidate` lines, ask once which files to copy, then
-`wt.sh copy-env <wt> <path>…`.
+worktree setup. For `env-candidate` lines, ask which files to copy — a call,
+`ask:<unit>:env` — then `wt.sh copy-env <wt> <path>…`.
 
 Then, for each step in order:
 1. **Builder.** `task.sh step build <key> <unit> <step>`, then spawn a fresh
@@ -254,13 +276,10 @@ Then, for each step in order:
    Record its id: `task.sh step agent <key> <unit> <step> <id>`. It ends with
    `DONE`, `QUESTIONS` or `BLOCKED` and the report path: read the report.
 2. **Questions.** A rung-5 question in the report that `brief.md` already
-   answers (a decision of the user's): answer the same builder. The rest wait
-   for the user, in one batch: collect them while other units build, and ask
-   (`AskUserQuestion`, each with the builder's default) once nothing else can
-   move, at a stop, or before the push; record each answer with `task.sh
-   decision <key>`, then answer the builder. Meanwhile the unit's later steps
-   wait; other units go on. When the user is away, park instead:
-   `task.sh park <key> question:<unit>:<step> user "<question>"`.
+   answers (a decision of the user's): answer the same builder. The rest are
+   calls, `question:<unit>:<step>`, each with the builder's default; record
+   each answer with `task.sh decision <key>`, then answer the builder.
+   Meanwhile the unit's later steps wait; other units go on.
 
    **Continuing a builder** — an answer, findings, a remark — is
    `SendMessage` to the id in the registry (`builder` in `task.sh steps`),
@@ -318,7 +337,7 @@ Then, for each step in order:
        as the critics read them. Later pushes do not re-check or regenerate it;
      - on the first unit, the plan and its change log.
    - Then `pr.sh create <wt> '<title>' <block-file>`. Exit 1: GitHub refused a
-     draft — stop and tell the user; never open a ready PR.
+     draft — a call, `ask:<unit>:draft`; never open a ready PR.
 10. **Report** in Russian: the PR link and the block's summary — checks,
     exclusive checks run and not run, the builders' own choices, what is
     unverified, what is not fixed — and that nothing is polled until «следи».
@@ -370,7 +389,8 @@ exclusive checks batch, which a rework would invalidate.
 5. **A blocker still there** goes to the user, not back to the builder: one
    that missed it with the finding in hand will likely miss it again. Show
    the blocker (path:line, how it fails), what the rework changed (commits)
-   and why it still fails (file:line in the delta); ask (`AskUserQuestion`):
+   and why it still fails (file:line in the delta), in a call
+   (`review:<unit>:<step>`, noted "awaiting answer: <blocker>") offering:
    - «Ещё раунд» — re-put `findings-<unit>-<step>.md` with the user's hint
      added and pass it (*Rework*); then check the delta again;
    - «Открыть draft PR, блокер в описании» (at a stop: «Дальше, блокер в
@@ -381,8 +401,7 @@ exclusive checks batch, which a rework would invalidate.
      they are done and `<wt>` is clean: read `git -C <wt> diff <the step's
      head> HEAD`, `review done`.
 
-   The user away: park it the same way, noted "awaiting answer: <blocker>";
-   independent units go on. Unpark when the review is done or goes another
+   Independent units go on. Unpark when the review is done or goes another
    round. While a review is under way, a plan change waits: `task.sh step
    add` is refused.
 
@@ -405,15 +424,13 @@ plan. `next` is `stop <step>` once such a step is attested and reviewed:
 2. show in Russian what is done and how to look at it, locally in `<wt>`:
    commands before clicks. Nothing is pushed and no PR is opened before the
    unit's last step;
-3. wait for the user's word.
+3. wait for the user's word — a call, `stop:<unit>:<step>`, noted what to
+   look at. That unit waits; independent units go on.
    - Go on: `task.sh step release <key> <unit> <step>`.
    - A remark that changes a decision: `task.sh decision <key>`, then
      *Rework*, and show the result again. When it changes the steps still to
      come, update `plan.md`, show the change, and on the user's word
      `task.sh step add` / `step drop` and `task.sh approve` again.
-
-When the user is away: `task.sh park <key> stop:<unit>:<step> user "<what to
-look at>"`. That unit waits; independent units go on.
 
 ### Exclusive checks
 
@@ -454,13 +471,10 @@ you, a fix outside the steps, a conflict, a pass over the threads, and CI.
    - **clean up.** When every unit merged and every `finish` succeeded,
      nothing in the scratch is needed any more: run
      `bash "${CLAUDE_PLUGIN_ROOT}/skills/cleanup/scripts/cleanup.sh" task-<key>`
-     and say in the report that the scratch is gone. Exit 10 means a check
-     failed (`CONFIRM <code>` and the warnings): show the warnings and ask
-     «Всё равно чистить?» as the cleanup skill does, then rerun with
-     `--yes=<code>` only on «Да, чистить»; a watcher wake-up with the user
-     away leaves the scratch and names the command instead. A unit closed
-     without a merge, or a `finish` that refused, keeps the scratch: offer
-     `/korvin89:cleanup task-<key>` and leave it to the user.
+     and say in the report that the scratch is gone. Exit 10 (a check
+     failed) is told, not asked: the scratch stays, and the report gives
+     the warnings and `/korvin89:cleanup task-<key>`, which asks; so does a
+     unit closed unmerged, or a `finish` that refused.
 
 ## Resume
 

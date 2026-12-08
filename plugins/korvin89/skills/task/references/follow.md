@@ -8,14 +8,23 @@ SKILL.md's.
 | Watcher line | You do, then arm the watcher again |
 |---|---|
 | `MERGED <pr>` | Step 4 |
-| `CLOSED <pr>` | tell the user; ask what happens to units that depend on it |
+| `CLOSED <pr>` | tell the user, and ask what happens to the units that depend on it: a call, `ask:<unit>:closed` |
 | `READY <pr>` | note it: CI now runs in full on that PR |
-| `CONFLICTS <pr>` | `base.sh merge <wt>`; exit 11 lists the conflicts. Resolve only those where one side is right for the whole file (lockfiles, generated files): `git -C <wt> checkout --theirs/--ours -- <path>`, `git -C <wt> add <path>`, then `base.sh continue <wt>` and `push.sh <wt>`. That is not writing code. Anything that needs lines merged by hand: `base.sh abort <wt>`, `task.sh park <key> conflict:<pr> head:<sha> "<why>"`, and ask the user |
+| `CONFLICTS <pr>` | `base.sh merge <wt>`; exit 11 lists the conflicts. Resolve only those where one side is right for the whole file (lockfiles, generated files): `git -C <wt> checkout --theirs/--ours -- <path>`, `git -C <wt> add <path>`, then `base.sh continue <wt>` and `push.sh <wt>`. That is not writing code. Anything that needs lines merged by hand: `base.sh abort <wt>`, `task.sh park <key> conflict:<pr> head:<sha> "<why>"`, and beside it a call, `ask:<unit>:conflict` |
 | `CI_FAILED <pr> <checks>` | per check, see *CI* below |
-| `CI_DONE <pr>` | every check that ran passed. Nothing pending in its discussion or manual steps → «PR готов, выводи из draft»; name the skipped checks (`summary.skipped`), which run once it is ready. Otherwise say what is left |
+| `CI_DONE <pr>` | every check that ran passed. Nothing pending in its discussion or manual steps → the PR is ready, a call: `ready:<pr>`, «PR готов, выводи из draft», naming the skipped checks (`summary.skipped`), which run once it is ready. `READY` or `MERGED` lifts it as the answer does (`task.sh unpark`). Otherwise say what is left |
 | `COMMENTS <pr> <n>` | run a pass |
-| `AUTH …` / `ERROR …` / no line | relay it in one line; «следи» resumes. Don't re-arm |
+| `AUTH …` | a call, `ask:<unit>:auth`: gh needs `gh auth login`. Don't re-arm until the user answers |
+| `ERROR …` / no line | relay it in one line and arm the watcher again, once. A second `ERROR` in a row (the journal holds the first) is a spent cap: a call, `cap:<unit>:watcher`; don't re-arm until the user answers |
 | `REPLACED` | nothing, and don't re-arm: a newer watcher of this task took over |
+
+A call here (*Calling the user* in SKILL.md) is made once the watcher is
+armed again, so the PR is still followed while the question waits. It is a
+park of its own, beside the one that keeps the watcher quiet on the same
+thing — `conflict:<pr> head:<sha>`, `ci:<pr>:<check> head:<sha>`, a
+trigger's id on `comment:<mine>`: the watcher reads no `user` lift, so a
+conflict, a check or a trigger parked only that way would wake you on every
+poll.
 
 A watcher's completion with exit code -1 is not "no line": the session moved
 to the background after arming it, the watcher ran on under the old session,
@@ -65,18 +74,21 @@ always — a code change answers a trigger and belongs to no step:
 Every reply to a reviewer is a draft from `threads.sh reply`. You never publish
 one.
 
-A trigger you cannot act on now (a rung-5 question while the user is away)
-is parked so it stops waking you: `task.sh park <key> <id> comment:<mine>
-"<question>"`, with `mine` from the scan. It comes back as soon as the user
-writes anything on the PR.
+A trigger that waits for the user's answer — a rung-5 question, its fix
+builder's (`question:<unit>:fix-<n>`) or yours (`ask:<unit>:<slug>`) — is a
+call as above, and the trigger is parked beside it so it stops waking you:
+`task.sh park <key> <id> comment:<mine> "<question>"`, with `mine` from the
+scan. It comes back as soon as the user writes anything on the PR. On the
+answer, unpark both and act on it.
 
 **CI.** For each failed check:
 1. Read `ci.sh log <wt> <check>` and classify:
    - **real failure** → a fix with `CI-fix: <check>`. Once `ci.sh fixes`
-     reaches 3, `task.sh park <key> ci:<pr>:<check> head:<sha> "<why>"` and
-     tell the user;
-   - **flake** → `ci.sh rerun <wt> <check>`. If it refuses (2 reruns already,
-     or not an Actions check), treat it as real;
+     reaches 3 the cap is spent: `task.sh park <key> ci:<pr>:<check>
+     head:<sha> "<why>"`, and beside it a call, `cap:<unit>:ci-<check>`;
+   - **flake** → `ci.sh rerun <wt> <check>`. When it refuses after 2 reruns,
+     that cap is spent too: the same park and call. Any other refusal (not
+     an Actions check) → treat it as real;
    - **base broken** (the same check fails on the base branch: `gh run list
      --branch <base>`) → `task.sh park <key> ci:<pr>:<check> base:<base>
      "<why>"`, `<base>` being `base` from `ci.sh state`. It wakes when the base

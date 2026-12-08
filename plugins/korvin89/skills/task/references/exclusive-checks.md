@@ -7,7 +7,10 @@ of the base branch (format: the header of `excl.sh`). You run them — never a
 builder — one at a time, and judge by the output and the exit code.
 
 - **After attesting a step:** `excl.sh due <wt> <step>`; for each check not
-  `passed`, `excl.sh run <wt> <name>` (add `--away` when the user is away).
+  `passed`, `excl.sh run <wt> <name>`. Add `--away` when the user is away,
+  which is when the current turn was started by a watcher line or another
+  background completion, not by the user's message: only their message
+  shows they are there.
   At a stop or the unit's last step they wait instead for the batch after
   the *Unit review* (SKILL.md), which a rework would otherwise invalidate.
   - Exit 0: passed; the log path is printed.
@@ -19,10 +22,11 @@ builder — one at a time, and judge by the output and the exit code.
     the check piles up, and the steps go on.
 - **The batch** — after the *Unit review* (SKILL.md) at a stop, and before
   the push: `excl.sh due <wt>` for the whole unit; run every check not
-  `passed`. For those whose resource is busy, ask the user once to free it —
-  one question naming all of them, not one after every step. A busy resource
-  is freed by the user's word and nothing else: never close their
-  application or kill their process.
+  `passed`. A resource that is busy is a call (*Calling the user*, SKILL.md):
+  `check:<unit>:<name>` for each such check, noted what to free, all in one
+  question, not one after every step. A busy resource is freed by the user's
+  word and nothing else: never close their application or kill their
+  process. Once they free it, run the check and unpark it.
 - **Still not run at the PR:** `task.sh park <key> check:<unit>:<name> user
   "<command>"`, and the PR block (SKILL.md, Step 2.9) lists it as not run,
   with the command.
