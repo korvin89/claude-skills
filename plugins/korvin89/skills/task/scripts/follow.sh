@@ -48,9 +48,10 @@
 # the lift `user` the calls to the user, which wait in `parked` of the status
 # and wake nothing: question:<unit>:<step> (a builder's question; for a fix,
 # the step is fix-<n>), stop:<unit>:<step>, review:<unit>:<step>,
-# check:<unit>:<name> (a busy resource, or a check not run at the PR),
-# cap:<unit>:<what> (a spent retry cap: ci-<check>, builder-<step>, watcher),
-# ready:<pr> (the PR is ready; READY or MERGED lifts it too), and
+# check:<unit>:<name> (a busy resource; a paid check skipped while the
+# user was away is told, not parked), cap:<unit>:<what> (a spent retry cap:
+# ci-<check>, builder-<step>, watcher), ready:<pr> (the PR is ready; READY
+# or MERGED lifts it too), and
 # ask:<unit>:<slug> for the other questions (env, conflict, closed, draft,
 # auth, thread-<root id> — an AI thread whose finding is unclear). The
 # watcher reads no `user` lift, so a call about a check, a conflict or a

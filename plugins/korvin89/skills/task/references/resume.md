@@ -37,6 +37,7 @@ Steps and sections named without a file are SKILL.md's.
   `watch-task.pid` names one. That one was armed by a session that is gone,
   or by this one before it moved to the background, and its lines no longer
   reach you; `follow.sh watch` replaces it.
-- **Parked with the lift `user`** (`parked` in the status) — questions,
-  reviews, stops, exclusive checks: put them to the user now, in one batch,
-  and `task.sh unpark <key> <id>` what they settle.
+- **Parked with the lift `user`** (`parked` in the status) — the calls
+  (*Calling the user*): questions, reviews, stops, busy resources, spent
+  caps, a ready PR. Put them to the user now, in one batch, and `task.sh
+  unpark <key> <id>` what they settle.

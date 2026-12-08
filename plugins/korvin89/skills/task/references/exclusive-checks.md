@@ -27,6 +27,10 @@ builder — one at a time, and judge by the output and the exit code.
   question, not one after every step. A busy resource is freed by the user's
   word and nothing else: never close their application or kill their
   process. Once they free it, run the check and unpark it.
-- **Still not run at the PR:** `task.sh park <key> check:<unit>:<name> user
-  "<command>"`, and the PR block (SKILL.md, Step 2.9) lists it as not run,
-  with the command.
+- **Still not run at the PR:** the PR block (SKILL.md, Step 2.9) lists it as
+  not run, with the command. A check whose resource is busy stays the call
+  the batch made. One that spends money, skipped because the user was away
+  (exit 13), is told, not called: a skipped check is none of the five
+  reasons, and the user, back, decides on the money with the command in
+  hand. The PR block, excl.sh's `skipped` line in the journal and
+  `exclusive` in the status show it; it gets no park.

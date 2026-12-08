@@ -291,7 +291,9 @@ How they run:
 - a check that fails goes back to the builder of the step whose files it
   covers;
 - what still has not run when the PR is opened is listed in the PR as not
-  run, with its command.
+  run, with its command. One whose resource is busy still waits for your
+  word; one that spends money, skipped while you were away, is only listed
+  — and shown in `status` and the journal — for you to run when you choose.
 
 ## CI and conflicts
 
@@ -313,7 +315,7 @@ How they run:
 |---|---|
 | `watch` | follow review comments and CI again after `pause`. The watcher starts by itself once a PR is opened, and again when the task is resumed |
 | `sync` | handle what is there now, once |
-| `status` | the task at a glance: which session drives it and whether that session is alive, the watcher, steps, reviews and what is next, exclusive checks, PRs, CI, triggers, threads waiting for you, manual steps, what waits for your word — the calls [above](#when-it-calls-you), and an exclusive check not run at the PR — and the journal's last lines. It works in any session, also one that does not drive the task, and takes nothing over |
+| `status` | the task at a glance: which session drives it and whether that session is alive, the watcher, steps, reviews and what is next, exclusive checks, PRs, CI, triggers, threads waiting for you, manual steps, what waits for your word — the calls [above](#when-it-calls-you) — and the journal's last lines. It works in any session, also one that does not drive the task, and takes nothing over |
 | `pause` | stop following and lift the edit guard, e.g. to work in your own checkout; `watch` resumes both |
 | `stop` | stop following; nothing is deleted |
 
