@@ -28,6 +28,11 @@
 # A probe that runs gh in child processes exports GH_AUTH_FLAG (watch_loop sets
 # it to $GH_TMP/auth), so their auth failures reach the loop.
 #
+# The sleep between polls runs in the background and is waited on: bash runs a
+# trap only once a foreground command ends, so a caller's TERM trap would wait
+# out a sleep of up to WATCH_MAX_INTERVAL, while `wait` returns at once. While
+# the sleep runs its pid is in WATCH_SLEEP, for that trap to stop it.
+#
 # Other lines it prints:
 #   AUTH <message>     gh is not authenticated: exit 1 at once
 #   ERROR <message>    five failed polls in a row: exit 1
@@ -36,6 +41,7 @@ WATCH_INTERVAL="${WATCH_INTERVAL:-20}"
 WATCH_MAX_INTERVAL="${WATCH_MAX_INTERVAL:-$WATCH_INTERVAL}"
 WATCH_QUIET="${WATCH_QUIET:-60}"
 WATCH_PIDFILE=""
+WATCH_SLEEP=""
 
 watch_pid() {
   if [ -d "${1%/*}" ]; then printf '%s\n' "$$" > "$1"; WATCH_PIDFILE="$1"; fi
@@ -78,7 +84,8 @@ watch_loop() {
         printf 'ERROR %s\n' "$(tail -n 1 "$GH_TMP/probe.err")"; return 1
       fi
     fi
-    sleep "$gap"
+    sleep "$gap" & WATCH_SLEEP=$!
+    wait "$WATCH_SLEEP"; WATCH_SLEEP=""
     case "$kind" in
       WAIT|HOT) ;;
       *) gap=$((gap * 2)); [ "$gap" -le "$WATCH_MAX_INTERVAL" ] || gap="$WATCH_MAX_INTERVAL" ;;
