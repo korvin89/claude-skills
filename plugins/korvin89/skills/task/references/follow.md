@@ -15,7 +15,8 @@ SKILL.md's.
 | `CI_DONE <pr>` | every check that ran passed. Nothing pending in its discussion or manual steps → the PR is ready, a call: `ready:<pr>`, «PR готов, выводи из draft», naming the skipped checks (`summary.skipped`), which run once it is ready. `READY` or `MERGED` lifts it as the answer does (`task.sh unpark`). Otherwise say what is left |
 | `COMMENTS <pr> <n>` | run a pass |
 | `AUTH …` | a call, `ask:<unit>:auth`: gh needs `gh auth login`. Don't re-arm until the user answers |
-| `ERROR …` / no line | relay it in one line and arm the watcher again, once. A second `ERROR` in a row (the journal holds the first) is a spent cap: a call, `cap:<unit>:watcher`; don't re-arm until the user answers |
+| `ERROR …` | relay it in one line and arm the watcher again, once. A second `ERROR` in a row (the journal holds the first) is a spent cap: a call, `cap:<unit>:watcher`; don't re-arm until the user answers |
+| `STOPPED` / no line | nothing more: something outside stopped it — the Bash tool's time limit, or a kill, which leaves no line — not a newer watcher. That is no failure and counts toward no cap. When you stopped it yourself («пауза», «стоп»), don't re-arm |
 | `REPLACED` | nothing, and don't re-arm: a newer watcher of this task took over |
 
 A call here (*Calling the user* in SKILL.md) is made once the watcher is

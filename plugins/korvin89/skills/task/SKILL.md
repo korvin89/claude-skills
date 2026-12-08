@@ -452,7 +452,9 @@ a step, in the batch, and those still not run at the PR.
 | «стоп» · `stop` | stop the watcher and deactivate. Nothing is deleted: worktrees and branches stay until their PRs merge |
 
 **Arm the watcher** once a PR is open (Step 2.9) or adopted, and on «следи»,
-with the Bash tool and `run_in_background: true`:
+with the Bash tool, `run_in_background: true` and `timeout: 7200000`, the
+longest it takes for a background command: its default stops one after 10
+minutes, long before most reviews come in.
 `bash "${CLAUDE_SKILL_DIR}/scripts/follow.sh" watch <key>`. Use one watcher per
 task, and don't check on it between wake-ups. Stop it with the task-stop tool,
 or with `kill "$(cat <scratch>/watch-task.pid)"`. A watcher armed before the
