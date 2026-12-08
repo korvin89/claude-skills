@@ -27,10 +27,16 @@
 #     COMMENTS <pr> <n>       n unhandled triggers (see threads.sh), once they
 #                             stop changing for --quiet seconds
 #     AUTH … / ERROR …        as in lib/watch.sh
+#     REPLACED                a newer watch of this task took over (exit 0)
 #   The watch runs until it has something to say; polls back off from
-#   --interval (20) to --max-interval (300). It journals "- · architect →
-#   watcher · armed" when it starts, and "<unit> · watcher → architect · <the
-#   line>" when it prints (- when the line names no unit's PR).
+#   --interval (20) to --max-interval (300). One watcher per task: when
+#   watch-task.pid names a live `follow.sh watch <key>` — say, the one a
+#   session armed before it moved to the background, which the new session
+#   cannot see — that watcher is sent TERM, given up to 5 s, then KILL, and
+#   prints REPLACED. It journals "- · architect → watcher · armed" when it
+#   starts (", replaced <pid>" when it replaced one), and "<unit> · watcher →
+#   architect · <the line>" when it prints (- when the line names no unit's
+#   PR); REPLACED is not journaled, the new watcher's line says it.
 #
 # Parked events (task.sh park) stay quiet while their lift has not changed:
 #   head:<sha>      the PR head
@@ -73,7 +79,44 @@ parked() {
       (.lift | startswith("base:") and .[5:] == $base)))' "$LEDGER" >/dev/null
 }
 
-ledger_set() { ledger_update "$KEY" "$@"; }
+# ledger_set — record an event as announced. From here on the watcher has to
+# print it (a newer watcher skips what the ledger holds), so a TERM is ignored:
+# this watcher ends by itself a moment later, and json_update's lock is not
+# left behind half-way.
+ledger_set() { trap '' TERM; ledger_update "$KEY" "$@"; }
+
+# is_watcher <pid> — true while <pid> is a `follow.sh watch` of this task. Read
+# from its command line: a pid that was reused, or a process that has ended
+# and waits to be reaped, is not one.
+is_watcher() {
+  case "$(ps -ww -o command= -p "$1" 2>/dev/null)" in
+    *"follow.sh watch $KEY"|*"follow.sh watch $KEY "*) return 0 ;;
+  esac
+  return 1
+}
+
+# replace_watcher <pid file> — stop the watcher the file names, when it is one
+# of this task's and still runs: TERM, up to 5 s, then KILL. Prints its pid
+# when it stopped one.
+replace_watcher() {
+  local old="" n=0
+  [ ! -f "$1" ] || read -r old _ < "$1" || true
+  case "$old" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$old" != "$$" ] && is_watcher "$old" || return 0
+  kill -TERM "$old" 2>/dev/null || return 0
+  while is_watcher "$old" && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+  if is_watcher "$old"; then kill -KILL "$old" 2>/dev/null || true; fi
+  printf '%s\n' "$old"
+}
+
+# replaced — the TERM of a newer watcher: stop the sleep, say REPLACED on the
+# stdout the session reads (fd 3; fd 1 goes to $GH_TMP/line while the loop
+# runs), exit 0.
+replaced() {
+  [ -z "$WATCH_SLEEP" ] || kill "$WATCH_SLEEP" 2>/dev/null || true
+  printf 'REPLACED\n' >&3
+  exit 0
+}
 
 task_probe() {
   local wt pr ci th base head n ids fp="" waits=0 failed
@@ -165,12 +208,19 @@ case "$cmd" in
       shift 2
     done
     task_lock "$KEY"
+    # A newer watcher of this task stops this one with TERM; the trap is set
+    # before the pid file names this process.
+    exec 3>&1; trap replaced TERM
+    prev="$(replace_watcher "$(task_dir "$KEY")/watch-task.pid")"
     watch_pid "$(task_dir "$KEY")/watch-task.pid"
     WAIT_PR=""
-    task_journal "$KEY" - "architect → watcher" armed
+    task_journal "$KEY" - "architect → watcher" "armed${prev:+, replaced $prev}"
     # The line goes through a file, so the journal gets it too.
     rc=0
     watch_loop task_probe > "$GH_TMP/line" || rc=$?
+    # The line is decided: a TERM from here on would cut it or its journal
+    # line short, and the watcher ends in a moment anyway.
+    trap '' TERM
     cat "$GH_TMP/line"
     line="$(head -n 1 "$GH_TMP/line")"
     if [ -n "$line" ]; then
