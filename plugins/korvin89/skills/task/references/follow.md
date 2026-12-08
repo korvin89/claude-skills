@@ -66,6 +66,26 @@ always — a code change answers a trigger and belongs to no step:
     `threads.sh resolve <wt> <thread>`;
   - disagree → `threads.sh reply` with the reasoning (a draft), then
     `task.sh seen` the root id.
+- **`ai`** — a thread whose root opens with `🤖 **AI generated**`, as
+  code-review's findings do, posted by someone with write access (the user
+  included) and answered by neither the user nor you. Someone who may change
+  the code has already weighed it, so you do not wait for the user's
+  `valid`: check the finding in the code and give each thread one verdict.
+  - confirmed, whatever its severity → a fix. The threads confirmed in one
+    scan are one fix (*A fix outside the steps*): one `fix-<n>.md`, `<n>`
+    the smallest of their root ids, listing each thread — where, its text,
+    and `Addresses: <root id>` for the commits that fix it — one builder
+    described `builder: <unit>/fix-<n>`, one push;
+  - unclear — the code does not settle whether it holds, or what it asks →
+    a call, `ask:<unit>:thread-<root id>`, with the root parked beside it on
+    `comment:<mine>` (below). Nothing changes for that thread before the
+    answer;
+  - not a problem → `threads.sh reply` with the reasoning (a draft), then
+    `task.sh seen` the root id.
+
+  That is the thread's one pass: one verdict, at most one fix. Don't resolve
+  it — the reviewer closes their own thread — and leave what they write in
+  it after your fix or reply to the user: the scan lists it in `waiting`.
 - **`waiting`** — list them for the user («ждут твоего вердикта»). Touch
   nothing.
 - **`info`** — summarize what is new, then `task.sh seen` it.
