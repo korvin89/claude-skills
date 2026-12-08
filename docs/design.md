@@ -56,16 +56,20 @@ approval at every size.
 5. **The summary** for you: what comes out of this; where the evaluators
    disagree with you and with each other, with the session's advice on each
    point; what was found beyond your list. Open decisions come as questions,
-   each with a default; everything else moves on without you.
+   each with a default; everything else moves on without you. The same batch
+   asks, step by step of the coming plan, what a builder would otherwise
+   stop on mid-build ([below](#may-be-decided-without-you)).
 6. **The brief and the plan.** The brief holds the task, your decisions with
-   their dates, what was chosen without you, the verified facts and the
-   acceptance criteria — a builder that never saw the conversation works from
-   it. The plan holds the size, the PRs, and the steps of each PR: a step's
-   goal, its files, the step it follows, how it is verified (exclusive checks
-   included), what is not in it, and whether the build stops after it.
-7. **The plan critic** (not for a small task), then **your approval**: the
-   plan is shown with its size and its stops. After that `/korvin89:task
-   <key>` builds it from the first step.
+   their dates, what a builder may decide without you, what was chosen
+   without you, the verified facts and the acceptance criteria — a builder
+   that never saw the conversation works from it. The plan holds the size,
+   the PRs, and the steps of each PR: a step's goal, its files, the step it
+   follows, how it is verified (exclusive checks included), what is not in
+   it, and whether the build stops after it.
+7. **The plan critic** (not for a small task), which also looks for where a
+   builder would stop on a choice the brief leaves to you, then **your
+   approval**: the plan is shown with its size and its stops. After that
+   `/korvin89:task <key>` builds it from the first step.
 
 A stop is a step marked "show it and wait": the next steps are built on
 something you need to see — how an interface looks, a format, a public API —
@@ -74,6 +78,29 @@ or remove them when you approve.
 
 An answer you give later, during the build, is added to the brief with its
 date.
+
+## May be decided without you
+
+A builder that meets a choice only you make — a new dependency, a public
+API, a schema, a deletion, a rule the brief does not state — stops, and its
+step waits for your answer, even while the build runs in the background
+with nobody there. The brief's section "May be decided without the user"
+answers such choices ahead. Each entry names the choice a builder would stop
+on, your answer, its bounds, and what still comes to you, for example:
+
+```markdown
+- 2026-12-07: Names of shell functions and the wording of script messages:
+  the builder's, in the style of the existing scripts. Still the user's: a
+  new subcommand, flag or exit code.
+```
+
+A builder takes an entry only for that very choice and within its bounds,
+and its report names the entry it followed; those choices reach the PR
+description with the builders' other choices. A dependency, a public API, a
+schema or a deletion passes only under an entry that names the exact
+package, API, table or file; work beyond the PR and a change to the plan
+never do. The session checks those choices when it accepts each step, and
+the review before the push blocks one outside its entry.
 
 ## Three walk-throughs
 
