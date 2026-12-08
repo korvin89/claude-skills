@@ -139,6 +139,18 @@ dependencies, public API, schemas or migrations, deletions, scope, anything
 that is expensive to redo. The rest you choose, and record as chosen without
 them. Repeat this step when the answers open new questions.
 
+The same batch asks what the builders would otherwise stop on. A
+`korvin89:builder` that meets a choice only the user makes (rung 5 of its
+ladder) stops, and the build waits for the user, who may have left it
+running in the background. So go through the steps the plan will have for
+such choices the decisions leave open — a library to pick, a public name or
+format, a file to delete, a rule the brief does not state — and ask them
+now. Each answer becomes an entry of `## May be decided without the user`
+(Step 6): the choice, the answer, its bounds, and what still goes to the
+user. A builder takes an entry only for that very choice and within its
+bounds; a dependency, a public API, a schema or migration, or a deletion
+only under an entry that names the exact package, API, table or file.
+
 ## Step 6 — The brief and the plan
 
 **`<scratch>/brief.md`** — put in full (`task.sh put <key> brief.md`). A
@@ -153,6 +165,10 @@ The task as the user gave it, and its source.
 ## Decisions — the user's
 - <yyyy-mm-dd>: the decision, in a line or two.
 
+## May be decided without the user
+- <yyyy-mm-dd>: the choice a builder would stop on: the answer, and its
+  bounds. Still the user's: what goes to them.
+
 ## Chosen without the user
 - <yyyy-mm-dd>: the choice and why.
 
@@ -164,9 +180,10 @@ The task as the user gave it, and its source.
 - what must be true when the task is done.
 ```
 
-Later answers are added by `task.sh decision <key> [--chosen]` (the text as a
-heredoc), which dates them under those two headings: also the task skill's way to record an
-answer the user gives during the build. Keep the headings as they are.
+Later answers are added by `task.sh decision <key> [--chosen | --ahead]`
+(the text as a heredoc), which dates them under those three headings: also
+the task skill's way to record an answer the user gives during the build.
+Keep the headings as they are.
 
 **`<scratch>/plan.md`** — the format is fixed; the builders and the critics
 read it:
@@ -215,8 +232,11 @@ them with `task.sh checks <key> '<cmd>'…`.
 1. **Critic** (not for a small task). Spawn one `korvin89:critic` whose brief
    gives the paths of `brief.md` and `plan.md` and the repository to read.
    Ask it for gaps against the task and the decisions, wrong order, risky
-   scope, missing tests, and steps a builder could not build from the files
-   alone. Revise the files; at most 2 rounds.
+   scope, missing tests, steps a builder could not build from the files
+   alone, and where a builder would stop on a choice only the user makes
+   that the brief does not answer. Revise the files; at most 2 rounds. A
+   stop it finds is a question for the user, as in Step 5; the answer goes
+   in with `task.sh decision <key> --ahead`.
 2. **Approval.** Show in Russian the plan, its size, and the stops — which
    steps the build will wait at, and what the user will be shown there. Ask
    with `AskUserQuestion`: «Утвердить план?» — `Утвердить` / `Поправить` (with

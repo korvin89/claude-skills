@@ -115,7 +115,7 @@ plan; the user corrects it when approving.
   - What you cannot do now goes to `task.sh park <key> <id> <lift> <note>`.
   - The user's decisions go to `task.sh decision <key>` (the text as a
     heredoc), which dates them into `brief.md`; `--chosen` for what was chosen
-    without them.
+    without them, `--ahead` for what a builder may decide without them.
   - Who has the work is in the journal, which the user and a session taking
     the task over read: the scripts write a line for each hand-off they see.
     Add those they cannot see — a builder for a fix after the PR, a sub-agent
@@ -282,7 +282,11 @@ Then, for each step in order:
    step diff <key> <unit> <step>`) against the decisions and criteria in
    `brief.md` and the step in `plan.md`, not against the report: the names,
    signatures and formats the later steps use are the plan's, and each
-   criterion has a test that would fail without the code. A `checks:` command
+   criterion has a test that would fail without the code. Check each choice
+   the report makes under an entry of `## May be decided without the user`
+   against its bounds; a dependency, public API, schema or deletion needs an
+   entry naming it exactly. One that fails is a question nobody answered: ask
+   it as in 2.2, with the builder's choice as the default. A `checks:` command
    the report shows failed or not run, or anything under "Not done", goes
    back to the builder first; so does a mismatch, as findings, and then read
    the new diff. When it is what was decided: `task.sh step attest`.

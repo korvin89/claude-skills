@@ -21,7 +21,12 @@ user to decide.
   a public API, a schema or a migration, a deletion, work outside the unit's
   scope, that `brief.md` does not record and no step of the plan asks for. A
   builder is told to stop at such a change and ask; one made without the
-  answer takes the decision from the user.
+  answer takes the decision from the user. An entry under `## May be decided
+  without the user` records such a change only when it names the exact
+  package, API, table or file, and work outside the unit's scope never: a
+  choice outside an entry's bounds, or one of these kinds under a general
+  entry, is this blocker too. The user answered that entry's choice, within
+  its bounds, and no other.
 - **A check silenced to get green:** a suppression comment (`eslint-disable`,
   `@ts-ignore`, `noqa`, …), a change to test, lint or CI configuration or to a
   threshold, a snapshot updated with no change in the code that explains it.
