@@ -8,8 +8,9 @@ orchestrator: the session that talks to you writes no code. It hands each step
 of the plan to a builder sub-agent and reads each step's diff itself, has two
 critics in two roles review what was built since the previous review at each
 stop and before the push, opens a **draft** PR, and follows review comments
-and CI until the merge. You decide what changes: it only acts on your word.
-User-invoked only:
+and CI until the merge. It changes code on your word, and on the review
+findings it confirms in the code ([what makes it change
+code](#what-makes-it-change-code)). User-invoked only:
 
 ```text
 /korvin89:task ABC-123              # a tracker task, read through the tracker skill your session has
@@ -179,13 +180,31 @@ decisions, or more than one step — it says so and offers
 
 ## What makes it change code
 
-After the plan, only three things:
+After the plan, only four things:
 
 - your `valid` as the first word of a reply in a reviewer's thread (text
   after it refines the fix: `valid, but keep the old name`);
 - your `ai:` command, in a thread or as a PR comment;
 - a Copilot review thread it agrees with (it argues the others in a draft
-  reply and leaves them to you).
+  reply and leaves them to you);
+- an AI-generated finding it confirms in the code: a review thread that
+  opens with `🤖 **AI generated**`, as [`code-review`](code-review.md)'s
+  findings do, posted by someone with write access to the repository
+  (owner, member or collaborator) — you included — that neither you nor the
+  session has answered.
+
+Someone who may change the code has already weighed an AI-generated
+finding, so the session does not wait for your `valid`: it checks the
+finding in the code and gives each thread one verdict. Confirmed, whatever
+its severity, it is fixed; the threads it confirms at the same time go to
+one builder and one push, each commit naming the thread it fixes.
+Unclear, it is a question to you, and nothing changes for that thread
+before your answer. Not a problem, it gets a draft reply with the
+reasoning. That is the thread's one pass: one verdict, at most one fix.
+The thread stays open for the reviewer to close, and what they write in it
+next waits for your verdict, as in any thread. A reply of yours in it
+takes it over: `valid` and `ai:` count as above, anything else leaves it
+to you.
 
 Each such change is written by a builder too; the session reads it and pushes.
 Everything else — review summaries, other people's comments, other bots — is
@@ -202,9 +221,10 @@ Once you approve the plan, the task goes on without you, also in the
 background ([below](#leaving-it-in-the-background)), and each question it
 asks holds part of the work up until you answer. So it calls you for five
 reasons only:
-- a question the brief does not answer: a builder's real choice, env files
-  to copy into a worktree, a conflict that needs lines merged by hand, a PR
-  closed without a merge, GitHub refusing a draft, `gh` logged out;
+- a question the brief does not answer: a builder's real choice, an
+  AI-generated finding the code does not settle, env files to copy into a
+  worktree, a conflict that needs lines merged by hand, a PR closed without
+  a merge, GitHub refusing a draft, `gh` logged out;
 - a stop the plan has;
 - a resource an exclusive check needs is busy;
 - a retry cap is spent: a blocker still there after the one fix round, 3 CI
