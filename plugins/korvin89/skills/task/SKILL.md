@@ -26,7 +26,7 @@ Scripts in `${CLAUDE_SKILL_DIR}/scripts/`. Each one's header documents its
 subcommands and exit codes; read it before first use.
 - `task.sh` — resolve the input, the task registry, check commands, size,
   units, steps and reviews, plan approval, decisions, parked and seen events,
-  activate/deactivate.
+  activate/deactivate, the journal.
 - `wt.sh` — create, adopt, bootstrap and finish a worktree.
 - `excl.sh` — exclusive checks: which are due, and running one.
 - `push.sh` — the only push. It refuses while a step or the unit's review is
@@ -116,6 +116,11 @@ plan; the user corrects it when approving.
   - The user's decisions go to `task.sh decision <key>` (the text as a
     heredoc), which dates them into `brief.md`; `--chosen` for what was chosen
     without them.
+  - Who has the work is in the journal, which the user and a session taking
+    the task over read: the scripts write a line for each hand-off they see.
+    Add those they cannot see — a builder for a fix after the PR, a sub-agent
+    started again in place of one that is gone — with `task.sh journal <key>
+    --add <where> '<who> → <whom>' '<what>'`, worded as their lines are.
 - **Only you write to GitHub**, only through the scripts. A builder commits;
   it never pushes.
 - **Never** — you or a builder:
@@ -174,9 +179,16 @@ Otherwise run `task.sh resolve '<input>'` and branch on `kind`:
     stdin: the task, the acceptance criteria you derive from it, the source.
 
 Then run `task.sh activate <key>` and say in one line that edits now go only
-into the task's worktrees, and that «пауза» lifts this. Exit 9 from any task
-script means another live Claude session drives this task: stop, and tell the
-user to finish it there.
+into the task's worktrees, and that «пауза» lifts this.
+
+**Exit 9**, from `activate` or any task script: another live Claude session
+drives this task, and this one is not its continuation in the background.
+Take nothing over: two sessions driving one task would build and push over
+each other. Run `follow.sh status <key>` (it takes no lock), summarize it as
+for «статус» (Step 3), name the session that drives the task
+(`driver.session`; `claude attach <id>` opens it when it runs in the
+background), and stop. Once that session is gone, `/korvin89:task <key>`
+here takes the task over.
 
 ## Step 1 — Plan (a new, small task)
 
@@ -414,14 +426,16 @@ a step, in the batch, and those still not run at the PR.
 |---|---|
 | «следи» · `watch` | run a pass, then arm the watcher unless one is running |
 | «синк» · `sync` | run a pass now; the watcher stays as it was |
-| «статус» · `status` | summarize `follow.sh status <key>` in Russian |
+| «статус» · `status` | summarize `follow.sh status <key>` in Russian: who drives the task (`driver`) and whether that session lives, the watcher, each unit's `next`, what waits for the user (`parked`), the journal's last lines. It takes no lock, so it works from any session |
 | «пауза» · `pause` | stop the watcher and `task.sh deactivate <key>`; «следи» resumes (and re-activates) |
 | «стоп» · `stop` | stop the watcher and deactivate. Nothing is deleted: worktrees and branches stay until their PRs merge |
 
 **Arm the watcher** with the Bash tool and `run_in_background: true`:
 `bash "${CLAUDE_SKILL_DIR}/scripts/follow.sh" watch <key>`. Use one watcher per
 task, and don't check on it between wake-ups. Stop it with the task-stop tool,
-or with `kill "$(cat <scratch>/watch-task.pid)"`.
+or with `kill "$(cat <scratch>/watch-task.pid)"`. A watcher armed before the
+session moved to the background, or by a session that is gone, no longer
+reports to you: arm a new one, and `follow.sh watch` replaces the old.
 
 Before the first pass or watcher line, read
 `${CLAUDE_SKILL_DIR}/references/follow.md`: what each watcher line asks of
@@ -449,13 +463,16 @@ you, a fix outside the steps, a conflict, a pass over the threads, and CI.
 
 ## Resume
 
-State comes from git and the scratch, never from the session: run
-`follow.sh status <key>` (`task.sh steps <key>` is its part that needs no
-GitHub) and continue where reality stands. `task.sh activate <key>` first,
-then read `${CLAUDE_SKILL_DIR}/references/resume.md`: what each unit's `next`
-asks of you, and what is parked for the user.
+State comes from git and the scratch, never from the session — also after a
+crash: run `follow.sh status <key>` (`task.sh steps <key>` is its part that
+needs no GitHub) and continue where reality stands. `task.sh activate <key>`
+first (exit 9: Step 0), then read `${CLAUDE_SKILL_DIR}/references/resume.md`:
+what each unit's `next` asks of you, a builder or watcher a gone session left
+behind, and what is parked for the user.
 
 ## Leaving it in the background
 
 On first use, read `${CLAUDE_SKILL_DIR}/references/background.md`: the
-permissions an unattended run needs, which you tell the user once.
+permissions an unattended run needs, and what becomes of the task when the
+session moves to the background or is killed — a killed one is not
+restarted, the user brings it back — which you tell the user once.

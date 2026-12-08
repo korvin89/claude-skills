@@ -14,6 +14,15 @@ named without a file are SKILL.md's.
 | `CI_DONE <pr>` | every check that ran passed. Nothing pending in its discussion or manual steps → «PR готов, выводи из draft»; name the skipped checks (`summary.skipped`), which run once it is ready. Otherwise say what is left |
 | `COMMENTS <pr> <n>` | run a pass |
 | `AUTH …` / `ERROR …` / no line | relay it in one line; «следи» resumes. Don't re-arm |
+| `REPLACED` | nothing, and don't re-arm: a newer watcher of this task took over |
+
+A watcher's completion with exit code -1 is not "no line": the session moved
+to the background after arming it, the watcher ran on under the old session,
+and its line is only in its output file, whose path the completion gives.
+Read it there and act on it as above. The file is the only place a
+`MERGED`, `CLOSED`, `READY` or `CI_DONE` from it shows: the watcher records
+those as announced before it prints them, and a newer one does not repeat
+them.
 
 **A fix outside the steps.** After the PR is open — and on an adopted PR
 always — a code change answers a trigger and belongs to no step:
