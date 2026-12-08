@@ -1,26 +1,33 @@
 # Leaving it in the background
 
 The skill's own tool grant lasts one turn; it reaches the builders started in
-that turn, and no further. On first use, tell the user once that an unattended
-run needs, in `~/.claude/settings.json` or the project's
-`.claude/settings.local.json`:
-- the task scripts allowed — the installed path carries the plugin version,
-  so the pattern must not pin it;
-- the worktrees dir as an additional working directory, because it lies
-  outside the project;
-- for the builders, which inherit the session's rules and get nothing from
-  the plugin: edits in the worktrees dir, `git -C` there, and the
-  repository's check commands. A builder that still needs a permission asks
-  in the main session, by name.
+that turn, and no further. Builders inherit the session's rules and get
+nothing from the plugin. So a run left alone needs its permissions in the
+settings, and `task.sh permissions <key>` prints them for this task as a
+JSON block, with this repository's real paths:
+- the task scripts and the cleanup script, by the quoted path the skills call
+  them by: a rule without the opening quote does not match. An installed
+  plugin's path carries its version, printed as `*` so that an update keeps
+  the rules;
+- edits and `git -C` in the worktrees dir, which is also an additional
+  working directory, because it lies outside the project;
+- each recorded check as an exact string. A builder's `cd <wt> && <check>`
+  needs nothing more: `cd` into an additional directory passes;
+- reading the output files of background commands, where a watcher that
+  outlived its session leaves its line, and `gh run list`, which tells a
+  base that is broken from a PR that is.
 
-```json
-{ "permissions": {
-    "allow": ["Bash(bash *skills/task/scripts/*)",
-              "Edit(//<parent>/<repo>.worktrees/**)",
-              "Bash(git -C <parent>/<repo>.worktrees/*)",
-              "Bash(<a check command>*)"],
-    "additionalDirectories": ["<parent>/<repo>.worktrees"] } }
-```
+The block is shown when the plan is approved — design's Step 7, or this
+skill's Step 1 for a small task — because that is the last moment the user
+is surely there. Show it as printed, with its last line: the file it goes
+into, the repository's `.claude/settings.local.json`, merged with what that
+file holds. Say with it:
+- in auto mode only explicit `ask` rules still prompt, and an allow rule that
+  puts a wildcard after an interpreter, such as `Bash(python3 -m unittest*)`,
+  is ignored: that is why each check is an exact string;
+- a permission a builder asks for in the background waits until the user
+  answers it through `claude attach <id>`; nothing else answers it, and the
+  build stands still meanwhile.
 
 ## When the session moves or is killed
 

@@ -247,7 +247,12 @@ them with `task.sh checks <key> '<cmd>'…`.
    - `task.sh step add <key> <unit> <step> [--stop]` for each of its steps,
      in build order;
    - `task.sh approve <key>`.
-4. Tell the user that `/korvin89:task <key>` builds the plan from its first
+4. **Permissions.** Show the user the block `task.sh permissions <key>`
+   prints, and say what goes with it, as the opening of
+   `${CLAUDE_PLUGIN_ROOT}/skills/task/references/background.md` (above *When
+   the session moves or is killed*) says. The build may run in the background
+   with nobody there, and this is the last moment the user is surely here.
+5. Tell the user that `/korvin89:task <key>` builds the plan from its first
    step. Stop here: this skill starts no build.
 
 A plan changed after its approval is shown and approved again; then bring the

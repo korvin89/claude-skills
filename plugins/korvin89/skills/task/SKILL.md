@@ -209,7 +209,9 @@ here takes the task over.
    makes the task more than small, go back to 2.
 6. **Registry**, once approved: `task.sh size <key> small`,
    `task.sh unit <key> <unit>`, `task.sh step add <key> <unit> <step>`,
-   `task.sh approve <key>`.
+   `task.sh approve <key>`. Then show the block `task.sh permissions <key>`
+   prints, as `${CLAUDE_SKILL_DIR}/references/background.md` says: the user
+   is surely there now, and may not be once the build runs.
 
 **`plan.md`** — the builder and the critics read it, so the format is fixed:
 
@@ -477,6 +479,6 @@ behind, and what is parked for the user.
 ## Leaving it in the background
 
 On first use, read `${CLAUDE_SKILL_DIR}/references/background.md`: the
-permissions an unattended run needs, and what becomes of the task when the
-session moves to the background or is killed — a killed one is not
-restarted, the user brings it back — which you tell the user once.
+permissions an unattended run needs, shown at plan approval, and what becomes
+of the task when the session moves to the background or is killed — a killed
+one is not restarted, the user brings it back — which you tell the user once.
