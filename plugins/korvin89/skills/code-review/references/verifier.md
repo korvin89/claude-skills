@@ -39,3 +39,6 @@ Report one line per finding, numbered as in the brief:
 ```
 N. confirmed|refuted|unclear — <1–3 sentences> — <path:line, …>
 ```
+
+The reason stays within 1–3 sentences because whoever reads it weighs many
+verdicts at once, and each extra sentence is one more claim to check.

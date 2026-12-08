@@ -10,7 +10,11 @@
 #                                branches of the viewer that already match it
 #   task.sh init <key> <kind> <ref> [--url <url>] [--base <branch>]
 #                                start tracking a task; the brief comes on stdin
-#   task.sh list                 the tasks in flight in this repository
+#   task.sh list                 the tasks in flight in this repository, each
+#                                with its driver: "driver none" (no lock),
+#                                "driver gone" (its process is dead), or
+#                                "driver <id8> alive", plus " drives" when
+#                                `active` names it
 #   task.sh show <key>           task.json
 #   task.sh checks <key> <command>…
 #                                the lint/test commands push.sh runs before a push
@@ -109,11 +113,17 @@
 #                                for a builder, a PR block or a builder's report
 #                                reach the scratch (the guard lets a quoted
 #                                heredoc into this command through unread). Not
-#                                the registry's own files
-#   task.sh decision <key> [--chosen] [<file>]
+#                                the registry's own files (task.json, lock,
+#                                active, moved, …), nor journal.log
+#   task.sh decision <key> [--chosen | --ahead] [<file>]
 #                                append a dated entry (the file, or stdin) to
-#                                brief.md under "## Decisions — the user's", or
-#                                with --chosen under "## Chosen without the user"
+#                                brief.md under "## Decisions — the user's";
+#                                with --chosen under "## Chosen without the
+#                                user"; with --ahead under "## May be decided
+#                                without the user" — a choice a builder would
+#                                stop on, the answer, its bounds, what still
+#                                goes to the user. A heading missing from the
+#                                brief is appended at its end
 #   task.sh park <key> <id> <lift> [<note>]
 #                                park an event until <lift> changes: head:<sha>,
 #                                base:<sha>, comment:<n> (threads.sh `mine`), or
@@ -124,6 +134,58 @@
 #   task.sh activate <key>       this Claude session works the task now: the
 #                                guard hook confines edits to its worktrees
 #   task.sh deactivate <key>     lift that (pause, stop, done)
+#   task.sh journal <key> [-n N] the journal's last N lines (20)
+#   task.sh journal <key> --add <where> <who → whom> <what>
+#                                a hand-off no script sees (a builder for a
+#                                fix after the PR, a sub-agent restarted, a
+#                                call to the user asked live, a severity
+#                                promoted or demoted), appended as given.
+#                                Neither form takes the lock
+#   task.sh permissions <key>    the settings a run left alone in the
+#                                background needs, as a JSON block with this
+#                                repository's real paths, then one line naming
+#                                the file it goes into, the repository's
+#                                .claude/settings.local.json. Allowed: the task
+#                                scripts as Bash(bash "<scripts dir>/*) and
+#                                the cleanup script as Bash(bash "<plugin
+#                                root>/skills/cleanup/scripts/cleanup.sh" *),
+#                                with the opening quote of the path the skills
+#                                call them by; Edit, Write and `git -C` in the
+#                                worktrees dir, which is also an additional
+#                                directory; each recorded check as an exact
+#                                string; reading <real /tmp>/claude-<uid>,
+#                                where background commands leave their
+#                                output; `gh run list *`. A plugin under
+#                                ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/
+#                                <marketplace>/<plugin>/<version>/ is installed:
+#                                its version is printed as *, so an update
+#                                keeps the rules; any other path (--plugin-dir)
+#                                as it is. Reads only
+#
+# Journal (journal.sh): each hand-off below writes one line to
+# <scratch>/journal.log — where · who → whom · what:
+#   approve          - · user → architect · plan approved (<size>, <n> units)
+#   step build       <unit>/<step> · architect → builder · build pass <n>, or
+#                    rework pass <n> once the step has been attested
+#                    (n = retired reports + 1)
+#   step attest      <unit>/<step> · builder → architect · attested at <sha7>
+#   step release     <unit>/<step> · user → architect · stop released
+#   review start     <unit>/<step> · architect → critics ·
+#                    review <from7>..<to7>[, <n> parts]
+#   review rework    <unit>/<step> · critics → builder · rework round
+#   review done      <unit>/<step> · critics → architect · review done at <sha7>
+#   park             lift user: <where> · architect → user · <id>[: <note>];
+#                    other lifts: <where> · architect → github ·
+#                    <id> waits for <lift>
+#   unpark           <where> · user → architect · <id> — when it was parked
+#   activate         - · user → architect · task active here
+#   deactivate       - · architect → user · task paused — when it was active
+# A park's <where> is read from its id: the unit it names (<kind>:<unit>:…,
+# or its PR URL), with the step when the id names one of its steps; else -.
+# push.sh, pr.sh, follow.sh and excl.sh write their own lines, and a move
+# of the task to another session writes - · session <old8> → session <new8> ·
+# task moved here (<why>) — the guard's when it moves `active` (and the lock
+# with it), task_lock's (common.sh) when the lock moves without the guard.
 #
 # Keys: an external tracker key lower-cased (abc-123), issue-<N>, pr-<N>, or
 # t-<yyyymmdd>-<slug> for a task given as text. Matching of existing work is
@@ -143,12 +205,13 @@
 # Exit codes: 0 ok · 1 git error · 2 not a git repo · 3 gh missing · 4 bad usage
 #             · 6 jq missing · 7 a step or review command refused (the message
 #             says why) · 8 the review has had its rework round · 9 the task
-#             is driven by another session
+#             is driven by another live session, one this session does not
+#             continue (task_lock in common.sh)
 
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
 
-usage() { die 4 "Usage: task.sh resolve|init|list|show|checks|unit|size|approve|step|review|steps|put|decision|park|unpark|seen|activate|deactivate … (see the header)"; }
+usage() { die 4 "Usage: task.sh resolve|init|list|show|checks|unit|size|approve|step|review|steps|put|decision|park|unpark|seen|activate|deactivate|journal|permissions … (see the header)"; }
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die 2 "Not inside a git repository."
 [ $# -ge 1 ] || usage
 cmd="$1"; shift
@@ -214,9 +277,10 @@ reopen() {
 }
 
 # review_diff <from> <to> — the critics' diff of the review at the step,
-# whole or in parts (see review start); prints the path of each file.
+# whole or in parts (see review start); prints the path of each file and sets
+# PARTS to their number.
 review_diff() {
-  local p="$dir/review-$unit-$step" f n tmp
+  local p="$dir/review-$unit-$step" f n tmp list
   rm -f "$p.diff"
   for f in "$p"-*.diff; do
     n="${f#"$p"-}"; n="${n%.diff}"
@@ -229,11 +293,11 @@ review_diff() {
     rm -f "$tmp"; die 1 "Could not diff $1..$2 in $wt."
   fi
   if [ "$(wc -l < "$tmp")" -le 1200 ]; then
-    mv "$tmp" "$p.diff"; printf '%s\n' "$p.diff"; return 0
+    mv "$tmp" "$p.diff"; printf '%s\n' "$p.diff"; PARTS=1; return 0
   fi
   # A part takes whole files while they fit; a file that alone exceeds the
   # limit is a part of its own.
-  awk -v max=1200 -v p="$p" '
+  list="$(awk -v max=1200 -v p="$p" '
     function part(  i) {
       if (len == 0) return
       if (cur > 0 && cur + len > max) { close(out); n++; cur = 0 }
@@ -244,9 +308,25 @@ review_diff() {
     BEGIN { n = 1 }
     /^diff --git / { part() }
     { buf[++len] = $0 }
-    END { part(); close(out) }' "$tmp"
+    END { part(); close(out) }' "$tmp")"
   rm -f "$tmp"
+  printf '%s\n' "$list"
+  PARTS="$(printf '%s\n' "$list" | grep -c . || true)"
 }
+
+# where_of <id> — a parked id's place in the journal: <unit>/<step> or <unit>
+# when the id names a unit (as <kind>:<unit>:… or by the unit's PR URL), else -.
+where_of() {
+  jq -r --arg id "$1" '($id | split(":")) as $p
+    | first((.units[] | select(.pr != null) | .pr as $pr
+             | select(($id | endswith($pr)) or ($id | contains($pr + ":"))) | .slug),
+            (.units[] | select(($p | length) > 1 and $p[1] == .slug)
+             | if ($p | length) > 2 and any((.steps // [])[]; .slug == $p[2]) then "\(.slug)/\($p[2])" else .slug end),
+            "-")' "$(task_dir "$key")/task.json"
+}
+
+# short <sha> — the 7-character form the journal shows.
+short() { printf '%s\n' "${1:0:7}"; }
 
 case "$cmd" in
   resolve)
@@ -332,7 +412,11 @@ case "$cmd" in
     for f in "$(task_root)"/task-*/task.json; do
       [ -f "$f" ] || continue
       found=1
-      jq -r '"\(.key)\t\(.source.kind) \(.source.ref)\t" + ([.units[] | "\(.slug)=\(.pr // "no PR")"] | join(", "))' "$f"
+      d="$(task_driver "$(jq -r .key "$f")")"
+      jq -r --argjson d "$d" --arg id "$(journal_session "$(jq -r '.session // ""' <<<"$d")")" '
+        "\(.key)\t\(.source.kind) \(.source.ref)\t" + ([.units[] | "\(.slug)=\(.pr // "no PR")"] | join(", "))
+        + "\tdriver " + (if $d == null then "none" elif ($d.alive | not) then "gone"
+                         else "\($id) alive" + (if $d.drives then " drives" else "" end) end)' "$f"
     done
     [ "$found" = 1 ] || echo "no tasks in flight in this repository" ;;
 
@@ -379,6 +463,7 @@ case "$cmd" in
       || die 4 "Every unit still to be built needs at least one step (task.sh unit, task.sh step add)."
     task_lock "$key"
     task_set "$key" '.approved = $d' --arg d "$(date +%Y-%m-%d)"
+    task_journal "$key" - "user → architect" "plan approved ($(task_get "$key" '"\(.size), \(.units | length) unit\(if (.units | length) == 1 then "" else "s" end)"'))"
     printf 'plan of %s approved\n' "$key" ;;
 
   step)
@@ -431,7 +516,11 @@ case "$cmd" in
           fi
           task_set "$key" ".units[$u].steps[$s] |= (.base = \$b | .from = \$b)" --arg b "$start"
         fi
-        reopen ;;
+        reopen
+        # The pass: retired reports + 1. A step attested before is reworked.
+        n=1; while [ -e "$dir/report-$unit-$step.$n.md" ]; do n=$((n + 1)); done
+        pass=build; [ -z "$(task_get "$key" ".units[$u].steps[$s].head // empty")" ] || pass=rework
+        task_journal "$key" "$unit/$step" "architect → builder" "$pass pass $n" ;;
       diff)
         from="$(task_get "$key" ".units[$u].steps[$s].from // empty")"
         [ -n "$from" ] || die 7 "Step $step has not been started (task.sh step build)."
@@ -446,13 +535,16 @@ case "$cmd" in
         [ "$(git -C "$wt" rev-list --count "$from..HEAD")" -gt 0 ] \
           || [ -n "$(task_get "$key" ".units[$u].steps[$s].head // empty")" ] \
           || die 7 "Step $step has no commits since $from: nothing to attest."
-        task_set "$key" ".units[$u].steps[$s] |= (.status = \"done\" | .head = \$h)" --arg h "$(git -C "$wt" rev-parse HEAD)" ;;
+        head="$(git -C "$wt" rev-parse HEAD)"
+        task_set "$key" ".units[$u].steps[$s] |= (.status = \"done\" | .head = \$h)" --arg h "$head"
+        task_journal "$key" "$unit/$step" "builder → architect" "attested at $(short "$head")" ;;
       release)
         jq -e ".units[$u].steps[$s] | .status == \"done\" and .stop" "$file" >/dev/null \
           || die 7 "Step $step is not an attested stop: nothing to release."
         jq -e ".units[$u].pr != null or .units[$u].steps[$s].review.status == \"done\"" "$file" >/dev/null \
           || die 7 "The review of $unit at $step is not done: it comes before the stop is shown and released (task.sh review start, review done)."
-        task_set "$key" ".units[$u].steps[$s].released = \$d" --arg d "$(date +%Y-%m-%d)" ;;
+        task_set "$key" ".units[$u].steps[$s].released = \$d" --arg d "$(date +%Y-%m-%d)"
+        task_journal "$key" "$unit/$step" "user → architect" "stop released" ;;
       *) usage ;;
     esac ;;
 
@@ -503,15 +595,20 @@ case "$cmd" in
         [ -n "$from" ] || die 7 "Unit $unit has no recorded start to review from."
         to="$(git -C "$wt" rev-parse HEAD)"
         review_diff "$from" "$to"
-        task_set "$key" ".units[$u].steps[$s].review = {from: \$f, to: \$t, status: \"open\"}" --arg f "$from" --arg t "$to" ;;
+        task_set "$key" ".units[$u].steps[$s].review = {from: \$f, to: \$t, status: \"open\"}" --arg f "$from" --arg t "$to"
+        what="review $(short "$from")..$(short "$to")"; [ "$PARTS" -le 1 ] || what="$what, $PARTS parts"
+        task_journal "$key" "$unit/$step" "architect → critics" "$what" ;;
       rework)
         task_set "$key" ".units[$u].steps[$s].review.status = \"rework\""
-        reopen ;;
+        reopen
+        task_journal "$key" "$unit/$step" "critics → builder" "rework round" ;;
       done)
         [ "$st" = done ] || die 7 "Step $step is being built: attest it before the review closes (task.sh step attest)."
         [ -s "$dir/review-$unit-$step.md" ] \
           || die 7 "No triage of this review: put it into $dir/review-$unit-$step.md first (task.sh put $key review-$unit-$step.md)."
-        task_set "$key" ".units[$u].steps[$s].review |= (.status = \"done\" | .end = \$e)" --arg e "$(git -C "$wt" rev-parse HEAD)" ;;
+        end="$(git -C "$wt" rev-parse HEAD)"
+        task_set "$key" ".units[$u].steps[$s].review |= (.status = \"done\" | .end = \$e)" --arg e "$end"
+        task_journal "$key" "$unit/$step" "critics → architect" "review done at $(short "$end")" ;;
     esac ;;
 
   steps)
@@ -539,7 +636,7 @@ case "$cmd" in
     dir="$(task_dir "$1")"; name="$2"
     [ -f "$dir/task.json" ] || die 4 "No task $1 in this repository."
     case "$name" in
-      ""|.*|*[!A-Za-z0-9._-]*|task.json|ledger.json|lock|active|*.pid|*.lock)
+      ""|.*|*[!A-Za-z0-9._-]*|task.json|ledger.json|lock|active|moved|journal.log|*.pid|*.lock)
         die 4 "Not a file to put into the scratch: $name" ;;
     esac
     tmp="$(mktemp "$dir/$name.XXXXXX")"
@@ -549,7 +646,10 @@ case "$cmd" in
   decision)
     [ $# -ge 1 ] || usage
     key="$1"; shift; heading="## Decisions — the user's"
-    case "${1:-}" in --chosen) heading="## Chosen without the user"; shift ;; esac
+    case "${1:-}" in
+      --chosen) heading="## Chosen without the user"; shift ;;
+      --ahead)  heading="## May be decided without the user"; shift ;;
+    esac
     [ $# -le 1 ] || usage
     brief="$(task_dir "$key")/brief.md"
     [ -f "$brief" ] || die 4 "No task $key in this repository."
@@ -574,12 +674,21 @@ case "$cmd" in
   park)
     [ $# -eq 3 ] || [ $# -eq 4 ] || usage
     case "$3" in head:?*|base:?*|comment:[0-9]*|user) ;; *) die 4 "A lift is head:<sha>, base:<sha>, comment:<n> or user: $3" ;; esac
-    ledger_update "$1" '.parked = ([.parked[] | select(.id != $id)] + [{id: $id, lift: $lift, note: $note}])' \
-      --arg id "$2" --arg lift "$3" --arg note "${4:-}" ;;
+    key="$1"
+    ledger_update "$key" '.parked = ([.parked[] | select(.id != $id)] + [{id: $id, lift: $lift, note: $note}])' \
+      --arg id "$2" --arg lift "$3" --arg note "${4:-}"
+    if [ "$3" = user ]; then
+      task_journal "$key" "$(where_of "$2")" "architect → user" "$2${4:+: $4}"
+    else
+      task_journal "$key" "$(where_of "$2")" "architect → github" "$2 waits for $3"
+    fi ;;
 
   unpark)
     [ $# -eq 2 ] || usage
-    ledger_update "$1" '.parked = [.parked[] | select(.id != $id)]' --arg id "$2" ;;
+    key="$1"; was=no
+    jq -e --arg id "$2" 'any(.parked[]; .id == $id)' "$(task_dir "$key")/ledger.json" >/dev/null 2>&1 && was=yes
+    ledger_update "$key" '.parked = [.parked[] | select(.id != $id)]' --arg id "$2"
+    [ "$was" = no ] || task_journal "$key" "$(where_of "$2")" "user → architect" "$2" ;;
 
   seen)
     [ $# -ge 2 ] || usage
@@ -590,12 +699,57 @@ case "$cmd" in
     [ $# -eq 1 ] || usage
     task_lock "$1"
     printf '%s\n' "${CLAUDE_CODE_SESSION_ID:-shell-$PPID}" > "$(task_dir "$1")/active"
+    task_journal "$1" - "user → architect" "task active here"
     printf 'task %s is active in this session\n' "$1" ;;
 
   deactivate)
     [ $# -eq 1 ] || usage
-    rm -f "$(task_dir "$1")/active"
+    if [ -e "$(task_dir "$1")/active" ]; then
+      rm -f "$(task_dir "$1")/active"
+      task_journal "$1" - "architect → user" "task paused"
+    fi
     printf 'task %s is no longer active\n' "$1" ;;
+
+  journal)
+    [ $# -ge 1 ] || usage
+    key="$1"; shift; log="$(task_dir "$key")/journal.log"
+    [ -f "$(task_dir "$key")/task.json" ] || die 4 "No task $key in this repository."
+    case "${1:-}" in
+      --add) [ $# -eq 4 ] || usage
+             task_journal "$key" "$2" "$3" "$4" ;;
+      -n)    [ $# -eq 2 ] || usage
+             case "$2" in ""|*[!0-9]*) die 4 "-n needs a whole number of lines: $2" ;; esac
+             [ ! -f "$log" ] || tail -n "$2" "$log" ;;
+      "")    [ ! -f "$log" ] || tail -n 20 "$log" ;;
+      *)     usage ;;
+    esac ;;
+
+  permissions)
+    [ $# -eq 1 ] || usage
+    file="$(task_dir "$1")/task.json"
+    [ -f "$file" ] || die 4 "No task $1 in this repository."
+    # A rule matches the command as the skills write it: the path the script
+    # was called by, symlinks kept, with the quote that opens it.
+    root="$(CDPATH='' cd -- "$(dirname "$0")" && pwd)"; root="${root%/skills/task/scripts}"
+    cache="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; cache="${cache%/}/plugins/cache/"
+    case "$root" in
+      "$cache"?*)
+        IFS=/ read -r market plugin version rest <<<"${root#"$cache"}"
+        if [ -n "$market" ] && [ -n "$plugin" ] && [ -n "$version" ] && [ -z "$rest" ]; then
+          root="$cache$market/$plugin/*"
+        fi ;;
+    esac
+    wts="$(task_wt_dir)"
+    jq -n --arg r "$root" --arg w "$wts" --arg o "$(CDPATH='' cd -P /tmp && pwd -P)/claude-$(id -u)" \
+      --argjson c "$(jq -c '.checks // []' "$file")" '
+      {permissions: {
+         allow: (["Bash(bash \"\($r)/skills/task/scripts/*)",
+                  "Bash(bash \"\($r)/skills/cleanup/scripts/cleanup.sh\" *)",
+                  "Edit(/\($w)/**)", "Write(/\($w)/**)", "Bash(git -C \($w)/*)"]
+                 + [$c[] | "Bash(\(.))"]
+                 + ["Read(/\($o)/**)", "Bash(gh run list *)"]),
+         additionalDirectories: [$w]}}'
+    printf 'It goes into %s/.claude/settings.local.json, merged with what that file holds.\n' "$(task_main)" ;;
 
   *) usage ;;
 esac

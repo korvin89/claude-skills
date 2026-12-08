@@ -14,7 +14,8 @@
 #      (base.sh continue / abort), then run push.sh again;
 #   3. run the task's check commands (task.sh checks) at HEAD;
 #   4. push HEAD to refs/heads/<branch> of the unit's remote, fast-forward
-#      only: no --force, ever.
+#      only: no --force, ever. A push writes the journal line
+#      "<unit> · architect → github · pushed <sha7>".
 #
 # Usage: push.sh <worktree>
 #
@@ -90,4 +91,5 @@ if [ "$(git -C "$wt" rev-parse --verify --quiet "$remote/$branch" || true)" = "$
   printf 'nothing to push: %s/%s is already at %s\n' "$remote" "$branch" "$sha"; exit 0
 fi
 git -C "$wt" push --quiet "$remote" "HEAD:refs/heads/$branch" || die 12 "Push of $branch was rejected; run push.sh again."
+task_journal "$key" "$(task_get "$key" ".units[$idx].slug")" "architect → github" "pushed ${sha:0:7}"
 printf 'pushed %s to %s/%s\n' "$sha" "$remote" "$branch"

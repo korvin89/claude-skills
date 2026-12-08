@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# threads.sh — what the PR's discussion asks of the agent. Only three sources
+# threads.sh — what the PR's discussion asks of the agent. Only four sources
 # may change code:
 #   - the author's `valid` in someone else's unresolved thread: the first word
 #     of the comment, in either keyboard layout ("valid", "мфдшв"), quoted
@@ -10,7 +10,16 @@
 #     (ai:, ии:, фш:, bb:, …), in a thread or as a PR comment;
 #   - an unresolved review thread opened by an allowlisted bot (task.json
 #     .bots, default copilot-pull-request-reviewer) that the author has not
-#     answered yet.
+#     answered yet;
+#   - an AI thread: an unresolved review thread whose root (its first comment)
+#     starts with "🤖 **AI generated**", as code-review's findings do, is
+#     submitted (not PENDING), is not the agent's, and is by a person with
+#     write access — authorAssociation OWNER, MEMBER or COLLABORATOR, the
+#     author's own roots included — while neither the author nor the agent
+#     has replied in it. Its finding was already weighed by someone who may
+#     change the code, so the agent checks it itself instead of waiting for
+#     the author's verdict. An author's reply takes the thread over: `valid`
+#     and a command count as above; any other reply leaves it to the author.
 # Everything else — review bodies, other people's comments, other bots — is
 # information only. Comments the agent wrote carry <!-- korvin89:task --> and
 # never count as the author's.
@@ -23,11 +32,16 @@
 # comment:<n> lift.
 #
 # Usage:
-#   threads.sh scan <worktree>     JSON: valid, commands, bots (unhandled
-#                                  triggers), waiting (others' threads with no
-#                                  verdict from the author yet), info (unseen
-#                                  review bodies and comments), pending (the
-#                                  author's own comments still in their draft)
+#   threads.sh scan <worktree>     JSON: valid, commands, bots, ai (unhandled
+#                                  triggers; an AI thread by its root's id),
+#                                  waiting (others' threads with no verdict
+#                                  from the author yet — an AI thread only
+#                                  once someone other than the author and the
+#                                  agent writes in it after its root, e.g. the
+#                                  reviewer answering the agent's fix or
+#                                  reply), info (unseen review bodies and
+#                                  comments), pending (the author's own
+#                                  comments still in their draft)
 #   threads.sh reply <worktree> <thread-id>
 #                                  draft a reply (body on stdin) into the
 #                                  author's pending review, marked as the
@@ -62,7 +76,7 @@ PR_QUERY='query($o: String!, $r: String!, $n: Int!) {
   viewer { login }
   repository(owner: $o, name: $r) { pullRequest(number: $n) {
     reviewThreads(last: 100) { nodes { id isResolved isOutdated path line viewerCanResolve
-      comments(first: 100) { nodes { id fullDatabaseId state body createdAt url author { __typename login } } } } }
+      comments(first: 100) { nodes { id fullDatabaseId state body createdAt url author { __typename login } authorAssociation } } } }
     reviews(last: 50) { nodes { id fullDatabaseId state body submittedAt url author { __typename login } } }
     comments(last: 100) { nodes { id fullDatabaseId body createdAt url author { __typename login } } } } } }'
 
@@ -76,10 +90,15 @@ case "$cmd" in
     seen="$(jq -c '.seen' "$(task_dir "$KEY")/ledger.json")"
     parked="$(jq -c '[.parked[] | select(.lift | startswith("comment:")) | {id, n: (.lift[8:] | tonumber? // -1)}]' "$(task_dir "$KEY")/ledger.json")"
     bots="$(task_get "$KEY" '.bots // ["copilot-pull-request-reviewer"]' | jq -c .)"
-    jq --arg mark "$TASK_MARK" --arg prefix "$PREFIX" --arg valid "$VALID" \
+    jq --arg mark "$TASK_MARK" --arg aimark "$AI_MARK" --arg prefix "$PREFIX" --arg valid "$VALID" \
        --argjson handled "$handled" --argjson seen "$seen" --argjson bots "$bots" --argjson parked "$parked" '
       def id: (.fullDatabaseId // .id | tostring);
       def agent: (.body // "") | contains($mark);
+      # The root of an AI thread: a submitted finding marked as AI-generated,
+      # by a person with write access, not by the agent.
+      def ai_root: ((.body // "") | sub("^\\s+"; "") | startswith($aimark)) and (agent | not)
+                   and .state != "PENDING" and .author.__typename != "Bot"
+                   and (.authorAssociation as $a | any("OWNER", "MEMBER", "COLLABORATOR"; . == $a));
       # The first words as written: quoted lines and emphasis do not count.
       def lead: (.body // "") | gsub("\r"; "") | split("\n") | map(select(test("^\\s*>") | not)) | join("\n")
                 | sub("^[\\s*_]+"; "");
@@ -107,8 +126,16 @@ case "$cmd" in
                            and (any($x.cs[]; agent or .author.login == $me) | not))
                   | {thread: .t.id, id: (.root | id), url: .root.url, where: where(.t), bot: .root.author.login,
                      body: .root.body, canResolve: .t.viewerCanResolve} ],
+          ai: [ $threads[] | . as $x
+                | select(($x.t.isResolved | not) and ($x.root | ai_root) and ($x.root | handled | not)
+                         and (any($x.cs[1:][]; agent or .author.login == $me) | not))
+                | {thread: .t.id, id: (.root | id), url: .root.url, where: where(.t), reviewer: .root.author.login,
+                   body: .root.body} ],
+          # The agent answers an AI thread; it waits for the author only once
+          # someone other than the author and the agent writes after the root.
           waiting: [ $threads[] | select(.root.author.login != $me and .root.author.__typename != "Bot" and (.t.isResolved | not))
                      | select(any(.cs[]; .author.login == $me and (lead | test($valid; "i"))) | not)
+                     | select((.root | ai_root | not) or any(.cs[1:][]; (agent | not) and .author.login != $me))
                      | {thread: .t.id, where: where(.t), reviewer: .root.author.login, url: .root.url,
                         last: (.cs | last | .body | .[0:200])} ],
           info: ( [ $p.reviews.nodes[] | select(.author.login != $me and ((.body // "") | length) > 0 and (handled | not))

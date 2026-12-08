@@ -18,6 +18,9 @@
 #   pr.sh steps <worktree>                the block's manual steps as JSON:
 #                                         [{text, done}] from "- [ ] Manual step: …"
 #
+# create and block write a journal line: "<unit> · architect → github ·
+# draft PR <url>" / "… · PR block updated".
+#
 # Exit codes: 0 ok · 1 GitHub error · 4 bad usage · 7 not a task worktree, or
 #             the unit already has / has no PR · 9 the task is driven by
 #             another session
@@ -60,6 +63,7 @@ case "$cmd" in
     fi
     url="$(tail -n 1 "$GH_TMP/url")"
     task_set "$KEY" ".units[$IDX].pr = \$u" --arg u "$url"
+    task_journal "$KEY" "$(task_get "$KEY" ".units[$IDX].slug")" "architect → github" "draft PR $url"
     printf '%s\n' "$url" ;;
 
   block)
@@ -86,6 +90,7 @@ case "$cmd" in
       { cat "$GH_TMP/body.md"; printf '\n%s\n' "$START"; cat "$GH_TMP/block.md"; printf '%s\n' "$END"; } > "$GH_TMP/new.md"
     fi
     gh_call /dev/null pr edit "$pr" --body-file "$GH_TMP/new.md" || exit 1
+    task_journal "$KEY" "$(task_get "$KEY" ".units[$IDX].slug")" "architect → github" "PR block updated"
     printf 'block updated in %s\n' "$pr" ;;
 
   steps)
