@@ -353,7 +353,13 @@ exclusive checks batch, which a rework would invalidate.
 3. **Triage.** Each finding is testimony: check it in the code first, then
    `task.sh put <key> review-<unit>-<step>.md`: the blockers confirmed; for
    the PR, the should-fix confirmed and what the code leaves open; what you
-   refuted, and why. It keeps the PR's items across sessions.
+   refuted, and why. It keeps the PR's items across sessions. A severity
+   changes only by a rule you check at attestation (Step 2.3) — a criterion's
+   test that fails without the code; the plan's names, signatures and
+   formats; the Never list — so triage neither waves through what attestation
+   refuses nor blocks on taste. A should-fix that shows one broken is a
+   blocker ("promoted: <rule>", in the round below); a blocker is a should-fix
+   only by that test ("demoted: <why the rule does not apply>"). Journal each.
 4. No blocker confirmed: `task.sh review done <key> <unit>`. Otherwise all
    go in one pass to the builder of <step>, whatever files they touch:
    `findings-<unit>-<step>.md`, `task.sh review rework <key> <unit>` (it
