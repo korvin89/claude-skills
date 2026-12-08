@@ -1,8 +1,9 @@
 # Follow the PRs
 
 Step 3 of SKILL.md goes on here: what each watcher line asks of you, a fix
-after the PR is open, a pass over its threads, and CI. Steps and sections
-named without a file are SKILL.md's.
+after the PR is open, a pass over its threads, CI, and adopting a PR the
+user opened (Step 0). Steps and sections named without a file are
+SKILL.md's.
 
 | Watcher line | You do, then arm the watcher again |
 |---|---|
@@ -84,3 +85,17 @@ writes anything on the PR.
      again.
 2. Never "fix" CI by changing workflows, config or tests to pass (see
    Never).
+
+**Adopting a PR** — Step 0's `pr`, the user's own PR:
+1. Confirm once with `AskUserQuestion`: «Взять PR в работу?».
+2. Run `task.sh init pr-<N> pr <url> --url <url>` with the PR's title and
+   body as the brief on stdin.
+3. Run `wt.sh adopt pr-<N> <url>`. If it warns that the worktree is
+   detached, relay that: the user's own checkout of that branch will fall
+   behind.
+4. Record the checks as in Step 1.3; `push.sh` refuses without them.
+5. Run `threads.sh scan` on the new worktree. The PR may already hold
+   `valid`s and commands from before. List them and ask which to act on;
+   `task.sh seen` the rest, so old history is not replayed.
+6. Go to Step 3. An adopted PR has no plan and no steps: every change to it
+   is a fix (*A fix outside the steps* above).

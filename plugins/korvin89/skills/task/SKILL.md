@@ -153,21 +153,10 @@ continue (or what the new task is), and stop.
 Otherwise run `task.sh resolve '<input>'` and branch on `kind`:
 - **`task`** — a key already tracked: go to *Resume*.
 - **`pr`** — the user's own PR only: refuse when `viewerDidAuthor` is false.
-  1. Confirm once with `AskUserQuestion`: «Взять PR в работу?».
-  2. Run `task.sh init pr-<N> pr <url> --url <url>` with the PR's title and
-     body as the brief on stdin.
-  3. Run `wt.sh adopt pr-<N> <url>`. If it warns that the worktree is
-     detached, relay that: the user's own checkout of that branch will fall
-     behind.
-  4. Record the checks as in Step 1.3; `push.sh` refuses without them.
-  5. Run `threads.sh scan` on the new worktree. The PR may already hold
-     `valid`s and commands from before. List them and ask which to act on;
-     `task.sh seen` the rest, so old history is not replayed.
-  6. Go to Step 3. An adopted PR has no plan and no steps: every change to it
-     is a fix (*A fix outside the steps* in `references/follow.md`).
+  Otherwise adopt it: *Adopting a PR* in `references/follow.md`.
 - **`issue`, `tracker`, `text`**:
   - When `candidates` is not empty, ask whether one of them is this task
-    already: adopt its PR (as above) or start fresh.
+    already: adopt its PR (as for `pr`) or start fresh.
   - **Read the task.**
     - An issue: `gh issue view <N> --json title,body,comments`.
     - A tracker key: through the tracker skill the session has for such keys.
