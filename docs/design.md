@@ -68,8 +68,13 @@ approval at every size.
    it, and whether the build stops after it.
 7. **The plan critic** (not for a small task), which also looks for where a
    builder would stop on a choice the brief leaves to you, then **your
-   approval**: the plan is shown with its size and its stops. After that
-   `/korvin89:task <key>` builds it from the first step.
+   approval**: the plan is shown with its size and its stops. Once you
+   approve, it shows the permissions a build left alone in the background
+   needs, as a block for your repository's `.claude/settings.local.json`
+   ([how](task.md#leaving-it-in-the-background)): this is the last moment
+   you are surely there. After that `/korvin89:task <key>` builds the plan
+   from the first step, and calls you only for the reasons in
+   [task's guide](task.md#when-it-calls-you).
 
 A stop is a step marked "show it and wait": the next steps are built on
 something you need to see — how an interface looks, a format, a public API —
