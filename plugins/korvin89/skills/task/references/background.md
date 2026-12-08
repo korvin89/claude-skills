@@ -26,8 +26,8 @@ file holds. Say with it:
   puts a wildcard after an interpreter, such as `Bash(python3 -m unittest*)`,
   is ignored: that is why each check is an exact string;
 - a permission a builder asks for in the background waits until the user
-  answers it through `claude attach <id>`; nothing else answers it, and the
-  build stands still meanwhile.
+  answers it through `claude attach <id>`, `<id>` the session's short id
+  (below); nothing else answers it, and the build stands still meanwhile.
 
 ## When the session moves or is killed
 
@@ -53,8 +53,10 @@ task comes back only by their hand:
 - `/korvin89:task <key>` in a new session: it takes the task over once the
   old session's process is gone.
 
-Either way *Resume* (SKILL.md) continues from git and the scratch. The id is
-in `claude agents`, which lists the background sessions; the journal
-(`task.sh journal <key>`, or `tail -f <scratch>/journal.log` from a shell)
-names the session of each line by the first 8 characters of its id, and
-`follow.sh status <key>` gives the driving one whole, under `driver`.
+Either way *Resume* (SKILL.md) continues from git and the scratch. `<id>` is
+the session's short id, the first 8 characters of its session id: `claude
+agents` lists the background sessions by it, and the journal (`task.sh
+journal <key>`, or `tail -f <scratch>/journal.log` from a shell) names the
+session of each line by it. `claude attach` does not take the whole id that
+`follow.sh status <key>` gives under `driver`: cut it to its first 8
+characters.

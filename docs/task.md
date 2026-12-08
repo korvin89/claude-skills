@@ -390,7 +390,9 @@ In auto mode only explicit `ask` rules still prompt, and an allow rule that
 puts a wildcard after an interpreter, such as `Bash(python3 -m unittest*)`,
 is ignored: that is why the checks are exact strings. A permission a builder
 still asks for in the background waits until you answer it through
-`claude attach <id>`, and the build stands still meanwhile.
+`claude attach <id>`, with the session's short id
+([below](#when-the-session-moves-or-dies)), and the build stands still
+meanwhile.
 
 ## When the session moves or dies
 
@@ -410,14 +412,17 @@ yourself, either way:
 - `claude attach <id>`, then `/korvin89:task <key>` in it;
 - `/korvin89:task <key>` in a new session.
 
-The id is in `claude agents`, and the journal names the session that drove
-the task by the first 8 characters of its id. The task continues from git
-and its working files: a step that was being built gets a new builder, which
-picks up from the step's commits and what the worktree holds, and when a PR
-is open the watcher is started again.
+`<id>` is the session's short id, the first 8 characters of its session id:
+`claude agents` lists the background sessions by it, and the journal names
+the session that drove the task by it. `claude attach` does not take the
+whole session id. The task continues from git and its working files: a step
+that was being built gets a new builder, which picks up from the step's
+commits and what the worktree holds, and when a PR is open the watcher is
+started again.
 
 While the session that drives a task is alive, `/korvin89:task <key>` in
 another session does not take it over — two sessions would build and push
 over each other. It shows the task's `status` and says which session drives
-it; `claude attach <id>` opens that one when it runs in the background. Once
-that session is gone, `/korvin89:task <key>` takes the task over.
+it; when that one runs in the background, `claude attach <id>`, with its
+short id, opens it. Once that session is gone, `/korvin89:task <key>` takes
+the task over.

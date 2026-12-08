@@ -149,7 +149,7 @@ task_of() {
 }
 
 task_lock() {
-  local dir file holder="" pid="" epoch="" me mypid active="" why="" line tmp msg
+  local dir file holder="" pid="" epoch="" me mypid active="" why="" line tmp msg attach
   dir="$(task_dir "$1")"; file="$dir/lock"
   me="${CLAUDE_CODE_SESSION_ID:-shell-$PPID}"; mypid="${CLAUDE_PID:-$PPID}"
   if [ -f "$file" ]; then read -r holder pid epoch _ < "$file" || true; fi
@@ -164,7 +164,12 @@ task_lock() {
     elif [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then why="holder gone"
     elif [ "$active" != "$holder" ]; then why="holder not driving"
     else
-      die 9 "Task $1 is driven by another live Claude session, $holder (pid $pid). Finish it there or close that session; follow.sh status $1 reads it from here."
+      # claude attach takes the short id `claude agents` lists, not the whole one.
+      case "$holder" in
+        shell-*) attach="" ;;
+        *) attach=" (claude attach $(journal_session "$holder") opens it when it runs in the background)" ;;
+      esac
+      die 9 "Task $1 is driven by another live Claude session, $holder (pid $pid). Finish it there$attach or close that session; follow.sh status $1 reads it from here."
     fi
   fi
   # The holder keeps its epoch: status's `since` is when it took the task.

@@ -199,9 +199,9 @@ drives this task, and this one is not its continuation in the background.
 Take nothing over: two sessions driving one task would build and push over
 each other. Run `follow.sh status <key>` (it takes no lock), summarize it as
 for «статус» (Step 3), name the session that drives the task
-(`driver.session`; `claude attach <id>` opens it when it runs in the
-background), and stop. Once that session is gone, `/korvin89:task <key>`
-here takes the task over.
+(`driver.session`; when it runs in the background, `claude attach` with its
+first 8 characters, the short id `claude agents` lists, opens it), and stop.
+Once that session is gone, `/korvin89:task <key>` here takes the task over.
 
 ## Step 1 — Plan (a new, small task)
 
