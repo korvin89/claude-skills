@@ -15,7 +15,9 @@
 #                decisions, what was chosen without them, verified facts
 #   plan.md      the plan: size, units, steps
 #   ledger.json  handled and parked events, comment ids already seen, results
-#                of exclusive checks
+#                of exclusive checks, and `check_runs`: the last result of each
+#                of the task's checks per unit and command, {tree, sha, rc, at}
+#                (checks.sh)
 #   report-<unit>-<step>.md, report-<unit>-fix-<n>.md
 #                a builder's report on a step's current pass, or on a fix
 #                outside the steps
@@ -33,8 +35,11 @@
 #   findings-<unit>-<step>.md
 #                what goes back to the builder of <step>, e.g. the review's
 #                confirmed blockers
-#   excl-<unit>-<check>.log, checks.log
-#                output of an exclusive check (excl.sh), of push.sh's checks
+#   excl-<unit>-<check>.log
+#                output of an exclusive check (excl.sh)
+#   checks-<unit>.log
+#                output of the last checks.sh run in the unit's worktree, by
+#                the builder, the main session or push.sh
 #   lock         "<session id> <claude pid> <epoch>" of the session driving it,
 #                written by task_lock, and by the guard when it moves the task
 #                to a session that continues the holder (guard.sh); the epoch

@@ -59,7 +59,7 @@ decisions, or more than one step — it says so and offers
 | You | Without you | It waits for you |
 |---|---|---|
 | `/korvin89:task "cache the user list for 5 minutes"` | reads the code, writes a one-step plan | «Утвердить план?» |
-| approve; if you will leave it alone, add the permissions it shows and switch to auto mode | a builder writes the code in a worktree; the session reads the diff; two critics review it, and the builder fixes the blockers the session confirms, in one round; lint and tests run; a draft PR is opened, with what was not fixed in its description, and followed from then on | a blocker still there after the fix round |
+| approve; if you will leave it alone, add the permissions it shows and switch to auto mode | a builder writes the code in a worktree; the session reads the diff; two critics review it, and the builder fixes the blockers the session confirms, in one round; the fast [checks](#checks) pass (lint, typecheck; test suites CI runs on drafts are left to CI); a draft PR is opened, with what was not fixed in its description, and followed from then on | a blocker still there after the fix round |
 | read the report and the PR | review comments, CI | «PR готов» — moving the PR out of draft; your `valid` / `ai:` |
 
 **Medium** — an export with a new file format: three steps, one decision.
@@ -68,7 +68,7 @@ decisions, or more than one step — it says so and offers
 |---|---|---|
 | `/korvin89:design "export reports as CSV"` | reads the code, verifies the facts (the library's API, the size limits) against sources | the summary and one question, with a default |
 | answer | writes the brief and a plan of one PR in three steps; a critic checks the plan | «Утвердить план?» |
-| approve, then `/korvin89:task <key>` | each step in turn: builder → the session reads the diff. Then two critics review the whole PR, the builder fixes the confirmed blockers, lint and tests, the draft PR | a builder's question that the brief does not answer (asked in one batch); a blocker still there after the fix round |
+| approve, then `/korvin89:task <key>` | each step in turn: builder → the session reads the diff. Then two critics review the whole PR, the builder fixes the confirmed blockers, the fast checks (test suites CI runs on drafts are left to CI), the draft PR | a builder's question that the brief does not answer (asked in one batch); a blocker still there after the fix round |
 | read the report and the PR | review comments, CI | as above |
 
 **Large** — replacing the settings storage: several PRs, many decisions.
@@ -92,17 +92,20 @@ decisions, or more than one step — it says so and offers
    Parts that depend on each other are steps of one PR, so they do not wait
    for a merge; several PRs only for parts that ship independently (no
    stacked PRs). For every step:
-   - a **builder** sub-agent writes the code and commits it. It works from
-     the brief and the plan, not from your conversation. A real choice — a new
-     dependency, public API, a schema, a deletion — it does not make: it
-     returns the question with the default it would take. Questions the brief
-     already answers are answered at once; the rest come to you in one batch;
+   - a **builder** sub-agent writes the code and commits it, and runs the
+     [checks](#checks) once at the end. It works from the brief and the plan,
+     not from your conversation. A real choice — a new dependency, public
+     API, a schema, a deletion — it does not make: it returns the question
+     with the default it would take. Questions the brief already answers are
+     answered at once; the rest come to you in one batch;
    - the **session reads the diff in full** against your decisions and the
      acceptance criteria — not against the builder's report: the names and
      formats the later steps rely on are the plan's, and each criterion has a
-     test that would fail without the code. A check the report shows failed
-     or not run, or anything the builder left undone, goes back to it first.
-     Only then is the step marked done.
+     test that would fail without the code. Whether the checks pass it reads
+     from what the builder's run of them recorded, not from the report. A
+     check that failed or has not passed on the step's code, a test of the
+     change the report shows failed or not run, or anything the builder left
+     undone, goes back to it first. Only then is the step marked done.
 3. **Review.** Critics read several steps together, not each step: the next
    step often changes the code of the one before, and your decisions span the
    steps. Before the PR is pushed and at each stop, two read-only critics
@@ -156,13 +159,15 @@ decisions, or more than one step — it says so and offers
    its date and goes to the builder. Nothing is pushed before the last step of
    a PR.
 5. **Draft PR.** Pushed only after every step is read, the review is closed
-   and your repository's lint and tests pass, with a title in the style of
-   your merged PRs. Its description has the agent's block between markers:
-   what changed; what the checks cover; which exclusive checks ran and which
-   did not, with their commands; what the builders chose on their own; what
-   nobody verified, as a `Manual step` checklist; and a section "Not fixed —
-   for you to decide", in the PR's language, with what the critics found and
-   the session confirmed but nobody fixed, one line each:
+   and your repository's fast [checks](#checks) pass on the code it pushes
+   (a test suite CI runs on drafts is left to CI), with a title in the style
+   of your merged PRs. Its description has the agent's block between
+   markers: what changed; what the checks cover, and which test suites are
+   left to CI; which exclusive checks ran and which did not, with their
+   commands; what the builders chose on their own; what nobody verified, as
+   a `Manual step` checklist; and a section "Not fixed — for you to
+   decide", in the PR's language, with what the critics found and the
+   session confirmed but nobody fixed, one line each:
    `🟠 should-fix · path:line — problem. Fix.`, `❓ question · …` for what the
    code leaves open, `🔴 blocker · …` for one you chose to leave to the PR.
    Its lines are as of the commit the critics read: a stop's items, and
@@ -242,12 +247,56 @@ comments, threads waiting for your verdict, your review still a draft, a
 paid exclusive check skipped while you were away, working files it left in
 place.
 
+## Checks
+
+The checks a push waits for are your repository's fast static ones — lint,
+typecheck, a format check — found in `AGENTS.md`, `CLAUDE.md`, the
+`package.json` scripts or a Makefile, and recorded with the plan: one list
+for the whole task. A test suite your CI runs on draft PRs is left to CI —
+the PR stays a draft until you move it — and each builder runs the tests that
+cover its own change instead. A suite CI skips on drafts and runs only once
+the PR is ready, or one CI does not run at all, is a check. The session tells
+which from your CI config, and asks you once when that is unclear. The same
+list holds when the PR is no longer a draft: a ready PR of yours that it
+follows, or fixes after you moved the PR out of draft.
+
+Each check is an exact string, and an environment it needs is part of it, so
+a pass means the same whoever ran it:
+
+```text
+PATH="$HOME/.nvm/versions/node/v24.22.1/bin:$PATH" pnpm lint
+```
+
+How they run:
+
+- a builder runs, as it goes, the narrowest commands that cover its change —
+  the tests of the files it touched, the linter on them — and at the end of
+  its step, with everything committed, the whole list once, through the
+  task's `checks.sh` in its worktree;
+- `checks.sh` remembers a pass per tree, that is per content of the code,
+  not per commit: a check that passed on the same code does not run again,
+  whichever commit carries it (an empty commit, a merge that brings nothing
+  new). It runs every check that is due even after one fails, so a fix sees
+  all the failures at once. Their output is in
+  `.git/code-review/task-<key>/checks-<unit>.log`;
+- the session reads the result from what `checks.sh` recorded, not from the
+  builder's report. A failed check goes back to the builder. When the
+  builder's run does not finish within the 10 minutes a shell call may last,
+  the session runs the checks itself, in the background;
+- a push runs only the checks that have not passed on the code it pushes,
+  and none when there is nothing to push. One that fails there goes back to
+  the builder of the step whose files it concerns, and nothing is pushed;
+- the PR's Testing says what the checks cover and which test suites are left
+  to CI.
+
+[Exclusive checks](#exclusive-checks) are not among them; they run as below.
+
 ## Exclusive checks
 
-Some checks cannot run next to others and do not belong among the checks run
-before every push: they open your application's window, spend money, or need
-a resource you may be using. Declare them in `AGENTS.md` of the base branch,
-under `## Exclusive checks`:
+Some checks cannot run next to others and do not belong among the
+[checks](#checks) a push waits for: they open your application's window,
+spend money, or need a resource you may be using. Declare them in
+`AGENTS.md` of the base branch, under `## Exclusive checks`:
 
 ```markdown
 ## Exclusive checks
@@ -362,7 +411,11 @@ session and for every sub-agent it starts:
 - history rewrites;
 - `gh pr ready` / `merge`;
 - GitHub writes outside the task's scripts — and, for sub-agents, the task's
-  scripts themselves: only the session pushes and opens the PR.
+  scripts themselves: only the session pushes and opens the PR. Besides
+  handing in its report, a builder may make one call to them: the run of
+  the [checks](#checks) in a task worktree,
+  `bash "<scripts>/checks.sh" run '<worktree>'`, exactly in that form and
+  alone in its shell call — no leading `cd`, no pipe or redirection.
 
 `pause` lifts it. When the session moves to the background, the hook follows
 it ([below](#when-the-session-moves-or-dies)). It watches the editing tools,

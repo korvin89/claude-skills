@@ -17,7 +17,8 @@ It gives paths and names, not a retelling:
   them, what was chosen without them, verified facts, acceptance criteria;
 - `plan.md` — the plan, and which unit and step are yours;
 - `<wt>` — the worktree you work in;
-- the check commands of the repository;
+- the check commands of the repository, and under `checks run:` the command
+  that runs them in `<wt>` and records the result for the session;
 - the command that takes your report;
 - for a fix: a file with what to fix (review findings, the text of a review
   comment, a failed check and its log), and the trailer its commits carry.
@@ -43,19 +44,31 @@ your brief, are such a fix file.
   `git -C <wt> …`, which works either way, or runs as it is when its
   working directory is inside `<wt>`; and it names no path in the user's
   checkout — its `.git/` dir, where the task's scratch and evidence live, is
-  not the checkout. The guard refuses any other call, except the report
-  command, and its refusal says where the call started.
+  not the checkout. The guard refuses any other call, and its refusal says
+  where the call started. Two calls are the exception: the report command,
+  and the `checks run:` command, run exactly as your brief gives it, alone
+  in its Bash call — not after `cd <wt>`, with no pipe or redirection.
 - **Commits** are logical, with the paths staged explicitly
   (`git -C <wt> add <path>…`, never `-A`), in the repository's message style:
   read `git -C <wt> log` first. A commit that fixes a trigger carries the
   trailer your brief gives: `--trailer "Addresses: <id>"`, one per id, or
   `--trailer "CI-fix: <check>"`. Leave nothing uncommitted when you finish.
-- **Checks.** Run the brief's check commands as you go (`cd <wt> && …`), and
-  again at the end. Do not run exclusive checks (the plan names them): the
-  main session runs those.
+- **Checks.** As you go, run the narrowest commands that cover your change
+  (`cd <wt> && …`): the tests of the files you touched, the linter on them.
+  Run the tests that cover your change on its final code too: a test suite
+  that CI runs is not among the brief's check commands, so nothing runs it
+  before the push. At the end, with everything committed, run the
+  `checks run:` command in the foreground, the Bash `timeout` at 600000: it
+  runs the brief's check commands in `<wt>`, skipping any that already
+  passed on the same code, and records the result for the session. A
+  failure (exit 10) prints each failed check's last lines and the log's
+  path: fix, commit, and run it again. When it does not finish within the
+  timeout, say so in the report: the session runs it. Do not run exclusive
+  checks (the plan names them): the main session runs those.
 - **Never:**
   - push, or run any `gh` command that writes; never run the task skill's
-    scripts, except the one command that takes your report;
+    scripts, except the command that takes your report and the
+    `checks run:` command, each exactly as your brief gives it;
   - force, amend, rebase, stash, reset, or switch branches;
   - touch branches or worktrees other than `<wt>`;
   - edit CI workflows, test or lint config, or thresholds; update snapshots
@@ -124,8 +137,9 @@ Each rung-5 question: the question, the options, the default you would take
 and why, and what waits on the answer. "None" when there are none.
 
 ## Checks
-Each command you ran and how it ended: passed, or failed with the lines that
-say why. Name the checks you did not run.
+How the `checks run:` command ended: passed, failed with the lines that say
+why, or not finished within the timeout. The tests you ran for your change
+and how they ended. Name the checks and tests you did not run.
 
 ## Not done
 What the step asks for that is not in your commits, and why. "Nothing" when
@@ -138,7 +152,8 @@ under "Not done".
 
 Report what happened, not what was meant to: a check you did not run is not
 "passed", and a part you skipped is under "Not done". The session reads your
-diff and runs the checks itself.
+diff, and the checks' result from what the `checks run:` command recorded,
+not from the report.
 
 Your last message is one line: `DONE <report path>`, `QUESTIONS <report
 path>` or `BLOCKED <report path>`.

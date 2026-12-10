@@ -29,8 +29,11 @@ subcommands and exit codes; read it before first use.
   activate/deactivate, the journal.
 - `wt.sh` — create, adopt, bootstrap and finish a worktree.
 - `excl.sh` — exclusive checks: which are due, and running one.
-- `push.sh` — the only push. It refuses while a step or the unit's review is
-  not done, merges a moved remote branch, runs the checks, and never forces.
+- `checks.sh` — the recorded checks in a worktree: `run` runs those not yet
+  passed on HEAD's tree and remembers each result; `state` shows them.
+- `push.sh` — the only push; run it in the background. It refuses while a
+  step or the unit's review is not done, merges a moved remote branch, runs
+  `checks.sh run` unless there is nothing to push, and never forces.
 - `base.sh` — merge the base in.
 - `pr.sh` — the draft PR and the agent block in its body.
 - `threads.sh` — what the discussion asks of you; draft replies; resolving.
@@ -95,7 +98,7 @@ plan; the user corrects it when approving.
   - any other sub-agent you start for research, told not to modify anything.
 - **Testimony is not fact.** A builder's report and the critics' findings are
   testimony. What a diff does, you know from reading it; that checks pass,
-  from `push.sh` and `excl.sh` — not from "tests passed" in a report.
+  from `checks.sh`, `push.sh` and `excl.sh` — not from a report's "passed".
 - **Draft only.** You never change draft/ready, merge, approve, or submit the
   user's review. The user moves the PR out of draft.
 - **Four sources may change code** after the plan — `threads.sh` finds them:
@@ -210,10 +213,13 @@ Once that session is gone, `/korvin89:task <key>` here takes the task over.
 2. **Size.** Judge it by the scale. Not small: tell the user why (which
    decisions, which steps), offer `/korvin89:design <key>` — it continues
    from this key and its brief — run `task.sh deactivate <key>`, and stop.
-3. **Checks.** Find the lint and test commands (AGENTS.md, CLAUDE.md,
-   `package.json` scripts, a Makefile). If they are unclear, ask once. Then
-   `task.sh checks <key> '<cmd>'…`. `push.sh` runs them before every push,
-   and the builder runs them as it works.
+3. **Checks**, which the builder runs at its step's end and `push.sh` before
+   a push: the fast static ones — lint, typecheck, a format check (AGENTS.md,
+   CLAUDE.md, `package.json` scripts, a Makefile). A test suite CI runs on
+   draft PRs is left to CI (read its config); one it runs only on ready PRs,
+   or not at all, is a check. Unclear: ask once. One list per task, whether
+   the PR is a draft or not. Each an exact string, a needed environment in
+   it (`PATH=… pnpm lint`): `task.sh checks <key> '<cmd>'…`.
 4. **Plan.** `task.sh put <key> plan.md`, in the format below: one unit, one
    step, its acceptance criteria. No plan critic at this size.
 5. **Approval.** Show the plan and its size in Russian and ask with
@@ -272,6 +278,7 @@ Then, for each step in order:
    plan: <scratch>/plan.md
    worktree: <wt>
    checks: <the commands from task.sh show>
+   checks run: bash "<the scripts dir, absolute>/checks.sh" run '<wt>'
    report: bash "<the scripts dir, absolute>/task.sh" put <key> report-<unit>-<step>.md
    ```
 
@@ -299,10 +306,13 @@ Then, for each step in order:
    the report makes under an entry of `## May be decided without the user`
    against its bounds; a dependency, public API, schema or deletion needs an
    entry naming it exactly. One that fails is a question nobody answered: ask
-   it as in 2.2, with the builder's choice as the default. A `checks:` command
-   the report shows failed or not run, or anything under "Not done", goes
-   back to the builder first; so does a mismatch, as findings, and then read
-   the new diff. When it is what was decided: `task.sh step attest`.
+   it as in 2.2, with the builder's choice as the default. The checks pass
+   when `checks.sh state <wt>` has each `passed`; when the report says its
+   run did not finish in time, run `checks.sh run <wt>` in the background,
+   then `state`. A check failed or pending, the report's tests of the change
+   failed or not run (the suite is left to CI), or anything under "Not done",
+   goes back to the builder first; so does a mismatch, as findings, and then
+   read the new diff. When it is what was decided: `task.sh step attest`.
 4. **Review**, when `next` is now `review <step>`: *Unit review*.
 5. **Exclusive checks** of the step (*Exclusive checks* below); at a stop or
    the last step, in the batch after the review.
@@ -311,9 +321,9 @@ Then, for each step in order:
 **After the last step** (`next` is `push`):
 
 7. **Exclusive checks**, the batch for the whole unit (*Exclusive checks*).
-8. **Push.** `push.sh <wt>`.
-   - Exit 10: a check failed — *Rework*, with `<scratch>/checks.log`, of the
-     step whose files it concerns (the last one when unclear); push again.
+8. **Push.** `push.sh <wt>`, in the background: it may run the checks.
+   - Exit 10: a check failed — *Rework*, with `<scratch>/checks-<unit>.log`,
+     of the step whose files it concerns (the last when unclear); push again.
    - Exit 11: the PR branch moved and merging it conflicts (`CONFLICT <path>`
      lines): resolve it as the `CONFLICTS` line of `references/follow.md`
      says, `base.sh continue <wt>`, push again.
@@ -327,7 +337,7 @@ Then, for each step in order:
        `Part of #N` on the others; a tracker key, plain text; a text task, none;
      - what changed, and why;
      - Testing:
-       - what the checks cover;
+       - what the checks cover, and which test suites are left to CI;
        - exclusive checks: which ran and what they saw; which did not run,
          each with its command (*Exclusive checks*);
        - what the builders chose alone: "Chosen alone" of each step's

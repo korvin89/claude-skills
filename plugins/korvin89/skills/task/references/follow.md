@@ -42,12 +42,14 @@ always — a code change answers a trigger and belongs to no step:
    the comment's text and the instruction after `valid`, or the failed check
    and its log; and the trailer the commits must carry;
 2. spawn a `korvin89:builder` described `builder: <unit>/fix-<n>`, with the
-   usual brief but `fix: <scratch>/fix-<n>.md` for the step, a report command
-   putting `report-<unit>-fix-<n>.md`, and no `plan:` on an adopted PR;
+   usual brief — `checks:` and `checks run:` included — but
+   `fix: <scratch>/fix-<n>.md` for the step, a report command putting
+   `report-<unit>-fix-<n>.md`, and no `plan:` on an adopted PR;
 3. read what it committed — `git -C <wt> log` and `git -C <wt> diff` over
    `<remote>/<branch>..HEAD` — against the trigger, and check the trailer is
    there. A mismatch goes back to the same builder;
-4. `push.sh <wt>`.
+4. `push.sh <wt>`, in the background, as in Step 2.8; a check it fails
+   (exit 10) goes back to the same builder.
 
 **A pass.** Run `threads.sh scan <wt>` for each unit with an open PR:
 - **`valid`** — a fix: what the reviewer asked, refined by the instruction

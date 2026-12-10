@@ -45,10 +45,12 @@ and checking it costs more than it can save.
   these, and each reads more closely for having one question. A wrong result
   on a criterion's path stays yours.
 - What the repository's linters, type checkers and tests catch, as their
-  configuration and the tests in it show: the check commands run them before
-  every push, and the push waits for them, so a wrong result a test checks
-  fails that test there. A wrong result traced with its input is still
-  raised, even where a tool might flag a symptom of it.
+  configuration and the tests in it show: the check commands run the linters
+  and type checkers, and any test suite CI does not run on draft PRs, before
+  every push; the test suites CI runs on draft PRs run there. So a wrong
+  result a test checks still fails that test before the merge. A wrong result
+  traced with its input is still raised, even where a tool might flag a
+  symptom of it.
 - Readability, naming, style, structure and nits: they change nothing the
   code does.
 
