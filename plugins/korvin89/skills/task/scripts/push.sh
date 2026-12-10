@@ -12,8 +12,13 @@
 #      "Commit suggestion", "Update branch"), merge it in — never rebase. On a
 #      conflict the merge stays in progress: resolve it like a base conflict
 #      (base.sh continue / abort), then run push.sh again;
-#   3. run the task's check commands (task.sh checks) at HEAD;
-#   4. push HEAD to refs/heads/<branch> of the unit's remote, fast-forward
+#   3. when the remote branch is at HEAD already, stop: "nothing to push",
+#      and no check runs;
+#   4. run the task's check commands (task.sh checks) through checks.sh run:
+#      a check that already passed on HEAD's tree (run by the builder, or by
+#      an earlier push) does not run again; the others run, all of them even
+#      after a failure, output in <scratch>/checks-<unit>.log;
+#   5. push HEAD to refs/heads/<branch> of the unit's remote, fast-forward
 #      only: no --force, ever. A push writes the journal line
 #      "<unit> · architect → github · pushed <sha7>".
 #
@@ -22,11 +27,11 @@
 # Exit codes: 0 pushed (or nothing to push) · 1 git error · 4 bad usage or no
 #             checks recorded (task.sh checks) · 7 not a task worktree, or
 #             uncommitted changes · 9 the task is driven by another session
-#             · 10 a check failed (its output tail is printed) · 11 the remote
-#             branch moved and merging it conflicts ("CONFLICT <path>" lines;
-#             the merge is in progress) · 12 the push was rejected; run again
-#             · 13 a step is not attested, its stop not released, or the
-#             unit's review not done
+#             · 10 a check failed (checks.sh prints each failed check's output
+#             tail and the log's path) · 11 the remote branch moved and merging
+#             it conflicts ("CONFLICT <path>" lines; the merge is in progress)
+#             · 12 the push was rejected; run again · 13 a step is not
+#             attested, its stop not released, or the unit's review not done
 
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
@@ -70,26 +75,24 @@ if git -C "$wt" fetch --quiet "$remote" "+refs/heads/$branch:refs/remotes/$remot
   fi
 fi
 
-# 3. The repository's checks, at HEAD.
-n="$(task_get "$key" '.checks | length')"
-[ "$n" -gt 0 ] || die 4 "No checks recorded for $key; record the lint/test commands with: task.sh checks $key '<command>'…"
-log="$(task_dir "$key")/checks.log"; : > "$log"
-i=0
-while [ "$i" -lt "$n" ]; do
-  c="$(task_get "$key" ".checks[$i]")"
-  printf '$ %s\n' "$c" >> "$log"
-  if ! (cd "$wt" && bash -c "$c") >> "$log" 2>&1; then
-    tail -n 40 "$log"
-    die 10 "Check failed: $c — nothing pushed. Full log: $log"
-  fi
-  i=$((i + 1))
-done
-
-# 4. Fast-forward only.
+# 3. Nothing to push: no check runs.
 sha="$(git -C "$wt" rev-parse HEAD)"
 if [ "$(git -C "$wt" rev-parse --verify --quiet "$remote/$branch" || true)" = "$sha" ]; then
   printf 'nothing to push: %s/%s is already at %s\n' "$remote" "$branch" "$sha"; exit 0
 fi
+
+# 4. The repository's checks on HEAD's tree; those that passed on it already
+#    are skipped.
+n="$(task_get "$key" '.checks | length')"
+[ "$n" -gt 0 ] || die 4 "No checks recorded for $key; record the lint/test commands with: task.sh checks $key '<command>'…"
+rc=0; bash "$(dirname "$0")/checks.sh" run "$wt" || rc=$?
+case "$rc" in
+  0) ;;
+  10) die 10 "A check failed — nothing pushed. Full log: $(task_dir "$key")/checks-$(task_get "$key" ".units[$idx].slug").log" ;;
+  *) die "$rc" "checks.sh run ended with exit $rc — nothing pushed." ;;
+esac
+
+# 5. Fast-forward only.
 git -C "$wt" push --quiet "$remote" "HEAD:refs/heads/$branch" || die 12 "Push of $branch was rejected; run push.sh again."
 task_journal "$key" "$(task_get "$key" ".units[$idx].slug")" "architect → github" "pushed ${sha:0:7}"
 printf 'pushed %s to %s/%s\n' "$sha" "$remote" "$branch"
