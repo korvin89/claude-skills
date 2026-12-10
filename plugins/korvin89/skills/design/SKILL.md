@@ -223,9 +223,15 @@ How to cut it:
   `${CLAUDE_PLUGIN_ROOT}/skills/task/scripts/excl.sh` has the format). Name
   under «Verified by» the ones a step's files call for.
 
-Then the **checks**: find the lint and test commands (AGENTS.md, CLAUDE.md,
-`package.json` scripts, a Makefile). If they are unclear, ask once. Record
-them with `task.sh checks <key> '<cmd>'…`.
+Then the **checks**, which each builder runs at its step's end and `push.sh`
+before a push: the fast static ones — lint, typecheck, a format check
+(AGENTS.md, CLAUDE.md, `package.json` scripts, a Makefile). A test suite
+that CI runs on draft PRs (read the repository's CI config) is left to CI,
+and each builder runs the tests that cover its change; one CI runs only on
+ready PRs, or not at all, is a check. If the config or the commands are
+unclear, ask once. One list for the task, whether its PR is a draft or not.
+Record them with `task.sh checks <key> '<cmd>'…`, each an exact string, with
+any environment it needs in it (`PATH=… pnpm lint`).
 
 ## Step 7 — The plan critic and approval
 

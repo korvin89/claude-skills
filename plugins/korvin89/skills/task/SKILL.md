@@ -213,10 +213,13 @@ Once that session is gone, `/korvin89:task <key>` here takes the task over.
 2. **Size.** Judge it by the scale. Not small: tell the user why (which
    decisions, which steps), offer `/korvin89:design <key>` — it continues
    from this key and its brief — run `task.sh deactivate <key>`, and stop.
-3. **Checks.** Find the lint and test commands (AGENTS.md, CLAUDE.md,
-   `package.json` scripts, a Makefile). If they are unclear, ask once. Then
-   `task.sh checks <key> '<cmd>'…`. `push.sh` runs them before every push,
-   and the builder runs them as it works.
+3. **Checks**, which the builder runs at its step's end and `push.sh` before
+   a push: the fast static ones — lint, typecheck, a format check (AGENTS.md,
+   CLAUDE.md, `package.json` scripts, a Makefile). A test suite CI runs on
+   draft PRs is left to CI (read its config); one it runs only on ready PRs,
+   or not at all, is a check. Unclear: ask once. One list per task, whether
+   the PR is a draft or not. Each an exact string, a needed environment in
+   it (`PATH=… pnpm lint`): `task.sh checks <key> '<cmd>'…`.
 4. **Plan.** `task.sh put <key> plan.md`, in the format below: one unit, one
    step, its acceptance criteria. No plan critic at this size.
 5. **Approval.** Show the plan and its size in Russian and ask with
@@ -334,7 +337,7 @@ Then, for each step in order:
        `Part of #N` on the others; a tracker key, plain text; a text task, none;
      - what changed, and why;
      - Testing:
-       - what the checks cover;
+       - what the checks cover, and which test suites are left to CI;
        - exclusive checks: which ran and what they saw; which did not run,
          each with its command (*Exclusive checks*);
        - what the builders chose alone: "Chosen alone" of each step's
