@@ -38,7 +38,9 @@
 #       its path names the worktree. Any other builder call that names the
 #       installed checks.sh (a leading cd or assignment, a pipe, a
 #       redirection, another statement, `state`, another path) is refused
-#       with that form in the reason; any other sub-agent's, as a task script;
+#       with that form in the reason, the worktree single-quoted so that a
+#       path with a space in it stays one word; any other sub-agent's, as a
+#       task script;
 #     · a builder's call starts in a task worktree and names no path in the
 #       user's checkout: each Bash call of a sub-agent starts in the session's
 #       working directory — usually the user's checkout, but a worktree once
@@ -317,7 +319,7 @@ case "$tool" in
           case "$raw" in *"$x"*) [ "${#x}" -le "${#w}" ] || w="$x" ;; esac
         done <<<"$active"
         [ -n "$w" ] || [ "$(printf '%s\n' "$active" | grep -c .)" != 1 ] || w="$active"
-        deny "Run the task's checks with exactly this Bash call, alone: bash \"$here/checks.sh\" run ${w:-<worktree>} — nothing before it (no cd, no variable assignment), nothing after it (no pipe, redirection, ; or &&), no other subcommand; the worktree is a task worktree itself, not a dir below it (the task's worktrees: $list). It runs the recorded checks and records the result for the session." ;;
+        deny "Run the task's checks with exactly this Bash call, alone: bash \"$here/checks.sh\" run '${w:-<worktree>}' — nothing before it (no cd, no variable assignment), nothing after it (no pipe, redirection, ; or &&), no other subcommand; the worktree is a task worktree itself, not a dir below it (the task's worktrees: $list). It runs the recorded checks and records the result for the session." ;;
       esac
     fi
 

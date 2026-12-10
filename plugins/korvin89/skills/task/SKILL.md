@@ -278,7 +278,7 @@ Then, for each step in order:
    plan: <scratch>/plan.md
    worktree: <wt>
    checks: <the commands from task.sh show>
-   checks run: bash "<the scripts dir, absolute>/checks.sh" run <wt>
+   checks run: bash "<the scripts dir, absolute>/checks.sh" run '<wt>'
    report: bash "<the scripts dir, absolute>/task.sh" put <key> report-<unit>-<step>.md
    ```
 
