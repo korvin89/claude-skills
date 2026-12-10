@@ -26,7 +26,19 @@
 #       fields / --input on a REST call (an implicit POST).
 #     · a sub-agent never runs the installed task scripts (the directory this
 #       file is in): pushes, PRs, threads and the registry are the main
-#       session's. Copies of them inside a worktree are ordinary files;
+#       session's. Copies of them inside a worktree are ordinary files. Two
+#       calls are let through: a sub-agent's report put (below), and the
+#       builder's run of the task's checks —
+#         bash "<scripts>/checks.sh" run <worktree>
+#       exactly that and alone, whitespace around it allowed: the script's
+#       path as the report put names it, quoted or not; <worktree> quoted or
+#       not, with nothing in it the shell would expand, and, resolved from the
+#       hook's cwd, a task worktree of this session itself, not a dir below
+#       one. It passes before the builder's start rule below: no leading cd,
+#       its path names the worktree. Any other builder call that names the
+#       installed checks.sh (a leading cd or assignment, a pipe, a
+#       redirection, another statement, `state`, another path) is refused
+#       with that form in the reason; any other sub-agent's, as a task script;
 #     · a builder's call starts in a task worktree and names no path in the
 #       user's checkout: each Bash call of a sub-agent starts in the session's
 #       working directory — usually the user's checkout, but a worktree once
@@ -45,18 +57,19 @@
 #       git spells it, or as the session's cwd does — followed by /,
 #       whitespace, a quote, a shell operator or its end; <main>/.git/ (git's
 #       dir: the scratch, the evidence) does not count unless the path climbs
-#       out with `..`. The report put below passes as before; other rules above
-#       still apply. What stays open: a script, or a later statement, that
-#       changes into the checkout by itself (`cd ..`, a path through a
-#       variable), and a statement after `git -C <worktree> …`, which runs
-#       where the call started;
+#       out with `..`. The report put below and the builder's checks call
+#       (above) are not held to it; other rules above still apply. What stays
+#       open: a script, or a later statement, that changes into the checkout
+#       by itself (`cd ..`, a path through a variable), and a statement after
+#       `git -C <worktree> …`, which runs where the call started;
 #     · one command is data, not commands, and is not searched: a quoted
 #       heredoc piped into the installed task.sh put / decision, as the only
 #       statement —
 #         bash "<scripts>/task.sh" put <key> <name> <<'TAG' … TAG
 #       That is how files reach the scratch (plan, findings, PR block): their
 #       text may name any command. A sub-agent may use it only to put its
-#       own report-*.md.
+#       own report-*.md; besides it, the builder's checks call (above) is the
+#       only task script a sub-agent runs.
 #   Quotes count as command separators, so `bash -c 'git push'` is caught; a
 #   message that merely mentions such a command is not.
 # A move. A session that goes to the background (/bg, or by accident) goes on
@@ -247,6 +260,67 @@ case "$tool" in
       fi
     fi
 
+    # lead_path <text> — the path <text> opens with, quoted or not, in $p, and
+    # what follows it in $rest.
+    lead_path() {
+      case "$1" in
+        \"*) p="${1#\"}"; case "$p" in *\"*) ;; *) return 1 ;; esac; rest="${p#*\"}"; p="${p%%\"*}" ;;
+        \'*) p="${1#\'}"; case "$p" in *\'*) ;; *) return 1 ;; esac; rest="${p#*\'}"; p="${p%%\'*}" ;;
+        *) p="${1%%[[:space:]\"\'\;\&\|\<\>\(\)\`\$\\]*}"; rest="${1#"$p"}" ;;
+      esac
+      [ -n "$p" ]
+    }
+    # worktree_dir <path> [exact] — <path>, taken from the hook's cwd, is an
+    # existing dir: a task worktree, or (unless exact) a dir below one.
+    worktree_dir() {
+      local r w wt
+      case "$1" in -*) return 1 ;; esac
+      r="$(cd "$cwd" 2>/dev/null && CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P)" || return 1
+      while IFS= read -r wt; do
+        [ -n "$wt" ] || continue
+        w="$(CDPATH='' cd -P -- "$wt" 2>/dev/null && pwd -P)" || continue
+        case "$r" in "$w") return 0 ;; "$w"/*) [ -n "${2:-}" ] || return 0 ;; esac
+      done <<<"$active"
+      return 1
+    }
+
+    # The builder's one call to the task scripts: checks.sh run on a task
+    # worktree, exactly and alone (see the header). It passes before the rules
+    # below; any other builder call that names checks.sh hears that form.
+    if [ "$builder" = yes ]; then
+      case "$raw" in *"$here/checks.sh"*|*"$here_real/checks.sh"*)
+        # checks_call — the call, without the whitespace around it, is
+        # bash "<scripts>/checks.sh" run <worktree>: the script's path as the
+        # report put names it, <worktree> quoted or not, nothing the shell
+        # would expand in it, and itself a task worktree.
+        checks_call() {
+          local call form arg
+          call="${raw#"${raw%%[![:space:]]*}"}"; call="${call%"${call##*[![:space:]]}"}"
+          for form in "bash \"$here/checks.sh\" run " "bash $here/checks.sh run " \
+                      "bash \"$here_real/checks.sh\" run " "bash $here_real/checks.sh run "; do
+            case "$call" in "$form"*) arg="${call#"$form"}" ;; *) continue ;; esac
+            lead_path "$arg" && [ -z "$rest" ] || continue
+            case "$arg" in
+              \"*) case "$p" in *[\$\`\\]*) continue ;; esac ;;
+              \'*) ;;
+              *) case "$p" in *[][*?{~]*) continue ;; esac ;;
+            esac
+            worktree_dir "$p" exact && return 0
+          done
+          return 1
+        }
+        checks_call && allow
+        # The form to quote: with the worktree the call names, or the only one.
+        w=""
+        while IFS= read -r x; do
+          [ -n "$x" ] || continue
+          case "$raw" in *"$x"*) [ "${#x}" -le "${#w}" ] || w="$x" ;; esac
+        done <<<"$active"
+        [ -n "$w" ] || [ "$(printf '%s\n' "$active" | grep -c .)" != 1 ] || w="$active"
+        deny "Run the task's checks with exactly this Bash call, alone: bash \"$here/checks.sh\" run ${w:-<worktree>} — nothing before it (no cd, no variable assignment), nothing after it (no pipe, redirection, ; or &&), no other subcommand; the worktree is a task worktree itself, not a dir below it (the task's worktrees: $list). It runs the recorded checks and records the result for the session." ;;
+      esac
+    fi
+
     if [ -n "$agent" ]; then
       case "$raw" in *"$here"*|*"$here_real"*)
         deny "The task scripts are the main session's: a sub-agent does not push, open or edit the PR, answer threads or change the task registry. Commit in the worktree and report back." ;;
@@ -289,29 +363,6 @@ case "$tool" in
     # The builder's call starts in a task worktree and names no path in the
     # user's checkout (see the header).
     [ "$builder" = yes ] || allow
-    # lead_path <text> — the path <text> opens with, quoted or not, in $p, and
-    # what follows it in $rest.
-    lead_path() {
-      case "$1" in
-        \"*) p="${1#\"}"; case "$p" in *\"*) ;; *) return 1 ;; esac; rest="${p#*\"}"; p="${p%%\"*}" ;;
-        \'*) p="${1#\'}"; case "$p" in *\'*) ;; *) return 1 ;; esac; rest="${p#*\'}"; p="${p%%\'*}" ;;
-        *) p="${1%%[[:space:]\"\'\;\&\|\<\>\(\)\`\$\\]*}"; rest="${1#"$p"}" ;;
-      esac
-      [ -n "$p" ]
-    }
-    # worktree_dir <path> [exact] — <path>, taken from the hook's cwd, is an
-    # existing dir: a task worktree, or (unless exact) a dir below one.
-    worktree_dir() {
-      local r w wt
-      case "$1" in -*) return 1 ;; esac
-      r="$(cd "$cwd" 2>/dev/null && CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P)" || return 1
-      while IFS= read -r wt; do
-        [ -n "$wt" ] || continue
-        w="$(CDPATH='' cd -P -- "$wt" 2>/dev/null && pwd -P)" || continue
-        case "$r" in "$w") return 0 ;; "$w"/*) [ -n "${2:-}" ] || return 0 ;; esac
-      done <<<"$active"
-      return 1
-    }
     # names <dir> — the call holds <dir> followed by /, whitespace, a quote, a
     # shell operator or its end; <dir>/.git/… only when it climbs out with `..`.
     names() {
