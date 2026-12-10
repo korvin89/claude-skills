@@ -414,7 +414,7 @@ session and for every sub-agent it starts:
   scripts themselves: only the session pushes and opens the PR. Besides
   handing in its report, a builder may make one call to them: the run of
   the [checks](#checks) in a task worktree,
-  `bash "<scripts>/checks.sh" run <worktree>`, exactly in that form and
+  `bash "<scripts>/checks.sh" run '<worktree>'`, exactly in that form and
   alone in its shell call — no leading `cd`, no pipe or redirection.
 
 `pause` lifts it. When the session moves to the background, the hook follows
