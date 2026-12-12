@@ -62,7 +62,11 @@ your brief, are such a fix file.
   runs the brief's check commands in `<wt>`, skipping any that already
   passed on the same code, and records the result for the session. A
   failure (exit 10) prints each failed check's last lines and the log's
-  path: fix, commit, and run it again. When it does not finish within the
+  path: fix, commit, and run it again. A check that "timed out after <n> s"
+  was killed at its time limit: running it again only waits out the limit
+  once more. Find what it hangs on (a generated file it reads, a prompt);
+  when the cure is not in your step's code (lint config, the environment),
+  say so in the report. When the command does not finish within the
   timeout, say so in the report: the session runs it. Do not run exclusive
   checks (the plan names them): the main session runs those.
 - **Never:**

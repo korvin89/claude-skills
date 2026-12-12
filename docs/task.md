@@ -279,6 +279,11 @@ How they run:
   new). It runs every check that is due even after one fails, so a fix sees
   all the failures at once. Their output is in
   `.git/code-review/task-<key>/checks-<unit>.log`;
+- each check gets 10 minutes. One that runs longer is stopped, with every
+  process it started, and counts as failed: `timed out after 600 s` in the
+  log. A check that is slow rather than stuck needs a longer limit: set
+  `TASK_CHECK_DEADLINE` to the seconds it may take in the environment Claude
+  Code runs in, e.g. under `env` in `.claude/settings.json`;
 - the session reads the result from what `checks.sh` recorded, not from the
   builder's report. A failed check goes back to the builder. When the
   builder's run does not finish within the 10 minutes a shell call may last,
